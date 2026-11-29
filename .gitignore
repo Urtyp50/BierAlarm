@@ -6,3 +6,5 @@ __pycache__/
 android/bieralarm/
 android/bin/
 android/.buildozer/
+ios/work/
+dist/

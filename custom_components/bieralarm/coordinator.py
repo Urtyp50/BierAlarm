@@ -310,8 +310,9 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             if url.startswith("https://") and resp.url.scheme != "https":
                 raise UpdateFailed(f"{url}: Weiterleitung auf unverschlüsselte Adresse abgelehnt")
             limit = MAX_PDF_BYTES if binary else MAX_PAGE_BYTES
-            if (resp.content_length or 0) > limit:
-                raise UpdateFailed(f"{url}: Datei zu groß ({resp.content_length} Bytes)")
+            length = getattr(resp, "content_length", None) or 0
+            if length > limit:
+                raise UpdateFailed(f"{url}: Datei zu groß ({length} Bytes)")
             body = bytearray()
             async for chunk in resp.content.iter_chunked(1 << 16):
                 body.extend(chunk)
@@ -319,7 +320,11 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
                     raise UpdateFailed(f"{url}: Datei zu groß (über {limit // 1_000_000} MB)")
             if binary:
                 return bytes(body)
-            return body.decode(resp.get_encoding(), errors="replace")
+            try:
+                encoding = resp.get_encoding()
+            except (AttributeError, RuntimeError):  # test mocks; or no charset in the header
+                encoding = getattr(resp, "charset", None) or "utf-8"
+            return body.decode(encoding, errors="replace")
 
     async def _fetch_penny(self) -> list[Deal]:
         return penny.parse(await self._get(penny.URL))

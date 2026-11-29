@@ -40,17 +40,21 @@ Home-Assistant-Integration, die **Bieraktionen** in den Flugblättern österreic
 3. Nur wenn so kein Bier gefunden wird und eine **KI-Aufgabe** (`ai_task`) eingestellt ist, liest die KI die Bier-Seiten.
 4. Das Ergebnis wird pro Flugblatt gespeichert, das PDF wird also nur einmal pro Woche geladen.
 
-## Android-App (ohne Home Assistant)
+## iPhone-App (ohne Home Assistant)
 
-> **Deaktiviert:** Die Android-App wird derzeit nicht mehr gebaut oder weiterentwickelt. Vorhandene APKs unter Releases bekommen keine Updates.
+Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlarm als eigene iPhone-App (`.ipa`). Sie ist aufgebaut wie die Dashboard-Karte und liest dieselben Flugblätter direkt am Handy:
 
-Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlarm auch als eigene Android-App (`.apk`). Sie liest dieselben Flugblätter direkt am Handy:
+- billigste 20er-Kiste, Literpreis und Märkte auf einen Blick
+- Umkreis-Karte mit den Filialen in der Nähe (Startpunkt als Adresse oder PLZ in den Einstellungen) und − / + für den Radius
+- Suche und Markt-Filter, alle Aktionen mit Preis pro 20er-Kiste, Entfernung und Preisbalken
+- „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste
+- Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
 
-- alle Aktionen sortiert nach Preis pro 20er-Kiste, mit Suche und Markt-Filter
-- Lieblingssorten und Kisten-Limit, mit Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
-- INTERSPAR und HOFER laden ihr PDF-Flugblatt einmal pro Woche (bis ca. 45 MB), am besten im WLAN
+**Installieren (Sideloading, ohne Entwickler-Account):** `BierAlarm-….ipa` mit [AltStore](https://altstore.io), [SideStore](https://sidestore.io) oder [Sideloadly](https://sideloadly.io) und deiner Apple-ID aufs iPhone bringen. So installierte Apps laufen nach 7 Tagen ab; AltStore und SideStore verlängern sie automatisch. Ab iOS 16 einmal den Entwicklermodus einschalten (Einstellungen → Datenschutz & Sicherheit → Entwicklermodus).
 
-Installieren: APK am Handy herunterladen, öffnen und „Unbekannte Apps installieren“ für den Browser erlauben. Der Quellcode liegt in `android/`, gebaut wird die APK von GitHub Actions (`.github/workflows/android.yml`).
+Der App-Code liegt in `android/` (Kivy, auch für Android verwendbar), `ios/build.sh` baut daraus die iPhone-App. GitHub Actions (`.github/workflows/ios.yml`) baut sie bei einem Tag `ios-v…` und legt die `.ipa` als Vorabversion unter Releases ab.
+
+> **Android:** Die Android-App wird derzeit nicht mehr gebaut oder weiterentwickelt. Vorhandene APKs unter Releases bekommen keine Updates.
 
 ## Installation
 

@@ -3,9 +3,9 @@ title = BierAlarm
 package.name = bieralarm
 package.domain = io.github.urtyp50
 source.dir = .
-source.include_exts = py,png
+source.include_exts = py,png,ttf
 source.exclude_dirs = bin,.buildozer,__pycache__
-version = 0.1.0
+version = 0.2.0
 requirements = python3,kivy==2.3.0,pypdf,certifi,tzdata,plyer
 orientation = portrait
 fullscreen = 0

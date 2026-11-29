@@ -17,6 +17,7 @@ import urllib.parse
 import urllib.request
 
 from bieralarm.const import (
+    BEERS,
     STORE_BILLA,
     STORE_BILLA_PLUS,
     STORE_HOFER,
@@ -28,7 +29,7 @@ from bieralarm.const import (
     USER_AGENT,
 )
 from bieralarm.models import Deal, matches_brand
-from bieralarm.sources import billa, hofer, interspar, lidl, mpreis, pdf_layout, penny
+from bieralarm.sources import billa, hofer, interspar, lidl, mpreis, nearby, pdf_layout, penny
 
 TIMEOUT = 30
 try:  # Android's Python has no system CA store: use certifi's
@@ -45,7 +46,29 @@ DEFAULT_SETTINGS = {
     "region": "Wien",
     "favorites": "",
     "max_crate_price": 0,
+    "radius_km": 0,
+    "home": None,  # {"lat": .., "lon": .., "address": ".."} from the address in the settings
 }
+NEARBY_MAX_AGE_DAYS = 7
+GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
+TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
+
+
+# Same limits as the integration: HOFER's PDF is about 45 MB, anything far bigger is not a leaflet.
+MAX_PDF_BYTES = 120_000_000
+MAX_PAGE_BYTES = 15_000_000
+
+
+class _HttpsOnly(urllib.request.HTTPRedirectHandler):
+    """Follow redirects, but never from https to plain http."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):  # noqa: ANN001, ANN201
+        if req.full_url.startswith("https://") and not newurl.startswith("https://"):
+            raise urllib.error.URLError(f"Weiterleitung auf unverschlüsselte Adresse abgelehnt: {newurl}")
+        return super().redirect_request(req, fp, code, msg, headers, newurl)
+
+
+_OPENER = urllib.request.build_opener(_HttpsOnly, urllib.request.HTTPSHandler(context=_SSL))
 
 
 class _NoRedirect(urllib.request.HTTPRedirectHandler):
@@ -53,9 +76,11 @@ class _NoRedirect(urllib.request.HTTPRedirectHandler):
         return None
 
 
-def _request(url: str, data: bytes | None = None, referer: str | None = None) -> urllib.request.Request:
+def _request(
+    url: str, data: bytes | None = None, referer: str | None = None, agent: str = USER_AGENT
+) -> urllib.request.Request:
     headers = {
-        "User-Agent": USER_AGENT,
+        "User-Agent": agent,
         "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
         "Accept-Language": "de-AT,de;q=0.9",
     }
@@ -64,10 +89,20 @@ def _request(url: str, data: bytes | None = None, referer: str | None = None) ->
     return urllib.request.Request(url, data=data, headers=headers)
 
 
-def get(url: str, *, binary: bool = False) -> str | bytes:
-    with urllib.request.urlopen(_request(url), timeout=TIMEOUT * (8 if binary else 1), context=_SSL) as resp:
-        body = resp.read()
-    return body if binary else body.decode("utf-8", errors="replace")
+def get(
+    url: str, *, binary: bool = False, agent: str = USER_AGENT, data: bytes | None = None, timeout: float | None = None
+) -> str | bytes:
+    """Download a page or file, with a size limit and no https -> http downgrade on redirects."""
+    req = _request(url, data=data, agent=agent)
+    limit = MAX_PDF_BYTES if binary else MAX_PAGE_BYTES
+    with _OPENER.open(req, timeout=timeout or TIMEOUT * (8 if binary else 1)) as resp:
+        if int(resp.headers.get("Content-Length") or 0) > limit:
+            raise RuntimeError(f"Datei zu groß ({resp.headers.get('Content-Length')} Bytes)")
+        body = resp.read(limit + 1)
+        charset = resp.headers.get_content_charset() or "utf-8"
+    if len(body) > limit:
+        raise RuntimeError(f"Datei zu groß (über {limit // 1_000_000} MB)")
+    return body if binary else body.decode(charset, errors="replace")
 
 
 class Fetcher:
@@ -76,7 +111,12 @@ class Fetcher:
         os.makedirs(data_dir, exist_ok=True)
         self.cache_path = os.path.join(data_dir, "cache.json")
         self.settings_path = os.path.join(data_dir, "settings.json")
-        self.cache = self._load(self.cache_path, {"leaflets": {}, "notified": [], "deals": [], "updated": None})
+        self.cache = self._load(
+            self.cache_path,
+            {"leaflets": {}, "notified": [], "deals": [], "updated": None, "images": {}, "nearby": None, "errors": {}},
+        )
+        self.files_dir = os.path.join(data_dir, "files")
+        os.makedirs(self.files_dir, exist_ok=True)
         self.settings = {**DEFAULT_SETTINGS, **self._load(self.settings_path, {})}
 
     # ------------------------------------------------------------------ storage
@@ -93,6 +133,17 @@ class Fetcher:
         with open(tmp, "w", encoding="utf-8") as f:
             json.dump(data, f, ensure_ascii=False)
         os.replace(tmp, path)
+
+    def distance(self, store: str) -> float | None:
+        """Distance to the nearest branch of this store, if the radius is on."""
+        branches = ((self.cache.get("nearby") or {}).get("stores") or {}).get(store) if self.home and self.radius_km else None
+        return branches[0]["distance_km"] if branches else None
+
+    def branches(self) -> list[dict]:
+        if not (self.home and self.radius_km):
+            return []
+        found = (self.cache.get("nearby") or {}).get("stores") or {}
+        return [{**b, "store": s} for s, items in found.items() for b in items if s in self.settings.get("stores", [])]
 
     def save_settings(self) -> None:
         self._save(self.settings_path, self.settings)
@@ -111,6 +162,108 @@ class Fetcher:
             return True
         return bool(limit and deal.price_per_crate is not None and deal.price_per_crate <= limit)
 
+    def set_favorite(self, beer: str, on: bool) -> None:
+        brands = [b for b in self.favorites if b.lower() != beer.lower()]
+        if on:
+            brands.append(beer)
+        self.settings["favorites"] = ", ".join(brands)
+        self.save_settings()
+
+    @property
+    def beer_names(self) -> list[str]:
+        """Known beers plus the user's own entries (like the switches in Home Assistant)."""
+        known = {b.lower() for b in BEERS}
+        return BEERS + [b for b in self.favorites if b.lower() not in known]
+
+    def beer_image(self, beer: str) -> str | None:
+        return (self.cache.get("images") or {}).get(beer.lower())
+
+    def deals_for(self, beer: str, deals: list[Deal]) -> int:
+        return sum(1 for d in deals if matches_brand(d, [beer]))
+
+    # ------------------------------------------------------------------ nearby
+    @property
+    def radius_km(self) -> float:
+        return float(self.settings.get("radius_km") or 0)
+
+    @property
+    def home(self) -> dict | None:
+        home = self.settings.get("home")
+        return home if home and "lat" in home else None
+
+    def geocode(self, query: str) -> dict:
+        """Address or postcode -> {"lat", "lon", "address"} via OpenStreetMap (Nominatim)."""
+        params = urllib.parse.urlencode(
+            {"format": "jsonv2", "q": query, "countrycodes": "at", "limit": 1, "addressdetails": 1, "accept-language": "de"}
+        )
+        found = json.loads(get(f"{GEOCODE_URL}?{params}", agent=nearby.USER_AGENT))
+        if not found:
+            raise RuntimeError(f"„{query}“ nicht gefunden")
+        hit = found[0]
+        return {
+            "lat": round(float(hit["lat"]), 5),
+            "lon": round(float(hit["lon"]), 5),
+            "address": nearby.parse_address(hit) or query,
+        }
+
+    def nearby_branches(self) -> dict[str, list[dict]] | None:
+        """Branches within the radius per store (None = radius off or no start point)."""
+        home, radius = self.home, self.radius_km
+        if not home or radius <= 0:
+            return None
+        stores = [s for s in ALL_STORES if s in nearby.WIKIDATA]
+        key = f"{home['lat']:.5f},{home['lon']:.5f},{radius},{','.join(stores)}"
+        cached = self.cache.get("nearby") or {}
+        age_ok = cached.get("fetched", "") >= date.fromordinal(date.today().toordinal() - NEARBY_MAX_AGE_DAYS).isoformat()
+        if cached.get("key") == key and age_ok:
+            return cached["stores"]
+        query = nearby.build_query(home["lat"], home["lon"], radius, stores)
+        last: Exception | None = None
+        for url in nearby.URLS:
+            try:
+                raw = get(url, agent=nearby.USER_AGENT, data=urllib.parse.urlencode({"data": query}).encode(), timeout=90)
+                result = nearby.parse(json.loads(raw), home["lat"], home["lon"], radius)
+                break
+            except Exception as err:  # noqa: BLE001 - try the mirror
+                last = err
+        else:
+            if cached.get("stores") is not None:
+                return cached["stores"]
+            raise RuntimeError(f"OpenStreetMap: {_describe(last)}")
+        self.cache["nearby"] = {"key": key, "fetched": date.today().isoformat(), "stores": result}
+        self._save(self.cache_path, self.cache)
+        return result
+
+    def file(self, url: str, agent: str = USER_AGENT) -> str:
+        """Download a picture or map tile once and return the local path."""
+        import hashlib  # noqa: PLC0415
+
+        ext = os.path.splitext(urllib.parse.urlparse(url).path)[1][:5] or ".img"
+        path = os.path.join(self.files_dir, hashlib.sha1(url.encode()).hexdigest() + ext)
+        if not os.path.exists(path):
+            body = get(url, binary=True, agent=agent)
+            with open(path + ".tmp", "wb") as f:
+                f.write(body)
+            os.replace(path + ".tmp", path)
+        return path
+
+    def tile(self, z: int, x: int, y: int) -> str:
+        return self.file(TILE_URL.format(z=z, x=x, y=y), agent=nearby.USER_AGENT)
+
+    def _remember_images(self, deals: list[Deal]) -> None:
+        """One product photo per beer, kept after the offer has ended (like the integration)."""
+        images = self.cache.setdefault("images", {})
+        for beer in self.beer_names:
+            radler = "radler" in beer.lower()
+            for deal in deals:
+                if (
+                    deal.image and deal.image.startswith("https")
+                    and ("radler" in deal.title.lower()) == radler
+                    and matches_brand(deal, [beer])
+                ):
+                    images[beer.lower()] = deal.image
+                    break
+
     def cached_deals(self) -> list[Deal]:
         return [Deal(**d) for d in self.cache.get("deals", [])]
 
@@ -118,6 +271,16 @@ class Fetcher:
     def refresh(self) -> tuple[list[Deal], dict[str, str], list[Deal]]:
         """Return (deals, errors per store, new alarm deals)."""
         stores = [s for s in self.settings.get("stores", []) if s in ALL_STORES]
+        errors: dict[str, str] = {}
+        try:
+            branches = self.nearby_branches()
+        except Exception as err:  # noqa: BLE001 - without locations, show all stores
+            errors["umkreis"] = _describe(err)
+            branches = None
+        self.out_of_range = []
+        if branches is not None:
+            self.out_of_range = [s for s in stores if s in nearby.WIKIDATA and not branches.get(s)]
+            stores = [s for s in stores if s not in self.out_of_range]
         jobs = {}
         if STORE_PENNY in stores:
             jobs[STORE_PENNY] = lambda: penny.parse(get(penny.URL))
@@ -134,7 +297,6 @@ class Fetcher:
 
         old = {d.id: d for d in self.cached_deals()}
         deals: dict[str, Deal] = {}
-        errors: dict[str, str] = {}
         with ThreadPoolExecutor(max_workers=4) as pool:
             futures = {name: pool.submit(job) for name, job in jobs.items()}
             for name, future in futures.items():
@@ -153,7 +315,10 @@ class Fetcher:
         new = [d for d in result if self.is_match(d) and d.id not in notified]
         self.cache["notified"] = sorted(notified | {d.id for d in new})[-500:]
         self.cache["deals"] = [_fields(d) for d in result]
+        self.cache["errors"] = errors
+        self.cache["out_of_range"] = self.out_of_range
         self.cache["updated"] = datetime.now().isoformat(timespec="minutes")
+        self._remember_images(result)
         self._prune()
         self._save(self.cache_path, self.cache)
         return result, errors, new
@@ -233,6 +398,9 @@ def _interspar_pdf(flipbook: str) -> bytes:
     except urllib.error.HTTPError as err:
         location = err.headers.get("Location")
         if err.code in (301, 302, 303, 307) and location:
+            location = urllib.parse.urljoin(interspar.pdf_endpoint(flipbook), location)
+            if not location.startswith("https://"):
+                raise RuntimeError("INTERSPAR: PDF-Link ist nicht https, abgelehnt") from None
             return get(location, binary=True)
         raise
     raise RuntimeError("PDF-Download nicht verfügbar")
