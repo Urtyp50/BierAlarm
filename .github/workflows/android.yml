@@ -1,9 +1,9 @@
 name: Android-App
 
-# Deaktiviert: baut nicht mehr automatisch (kein Push-/Tag-Trigger).
-# Zum Reaktivieren die push-Trigger wiederherstellen.
 on:
   workflow_dispatch:
+  push:
+    tags: ["android-v*"]
 
 permissions:
   contents: write
@@ -14,11 +14,11 @@ jobs:
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
 
-      - uses: actions/setup-python@v5
+      - uses: actions/setup-python@a26af69be951a213d495a4c3e4e4022e16d87065 # v5.6.0
         with:
           python-version: "3.11"
 
-      - uses: actions/setup-java@v5
+      - uses: actions/setup-java@dded0888837ed1f317902acf8a20df0ad188d165 # v5.0.0
         with:
           distribution: temurin
           java-version: "17"
@@ -33,7 +33,7 @@ jobs:
       - name: Leser aus der Integration übernehmen
         run: python android/sync_core.py
 
-      - uses: actions/cache@v4
+      - uses: actions/cache@5a3ec84eff668545956fd18022155c47e93e2684 # v4.2.3
         with:
           path: |
             ~/.buildozer
@@ -59,10 +59,10 @@ jobs:
       - name: APK umbenennen
         run: |
           mkdir -p dist
-          cp android/bin/*.apk "dist/BierAlarm-${GITHUB_REF_NAME#android-v}.apk" 2>/dev/null || cp android/bin/*.apk dist/BierAlarm.apk
+          cp android/bin/*.apk "dist/BierAlarm-$(sed -n 's/^version = //p' android/buildozer.spec).apk"
           ls -la dist
 
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: BierAlarm-apk
           path: dist/*.apk
@@ -76,10 +76,12 @@ jobs:
           # as pre-release, so HACS keeps offering the Home Assistant releases (tags v*)
           prerelease: true
           body: |
-            BierAlarm als eigene Android-App, ohne Home Assistant.
+            BierAlarm als eigene Android-App, ohne Home Assistant. Aufgebaut wie die Dashboard-Karte.
+
+            - Billigste 20er-Kiste, Literpreis und Märkte auf einen Blick
+            - Umkreis-Karte mit den Filialen in der Nähe (Startpunkt in den Einstellungen)
+            - Suche und Filter nach Markt, alle Aktionen mit Preis pro 20er-Kiste
+            - „Benachrichtigen bei“: Sorten antippen, Preis-Alarm für jede Kiste
+            - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
 
             **Installieren:** `BierAlarm-….apk` am Handy herunterladen und öffnen. Android fragt einmal, ob der Browser Apps installieren darf („Unbekannte Apps installieren“).
-
-            - Aktionen von PENNY, Lidl, MPREIS, BILLA, BILLA PLUS, INTERSPAR und HOFER, sortiert nach Preis pro 20er-Kiste
-            - Suche und Filter nach Markt
-            - Benachrichtigung, wenn eine Lieblingssorte in Aktion ist oder eine Kiste unter dein Limit fällt (beim Öffnen der App, höchstens alle 3 Stunden neu geladen)
