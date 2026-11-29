@@ -50,7 +50,7 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 
 ## App für iPhone und Android (ohne Home Assistant)
 
-Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlarm als eigene App fürs iPhone (`.ipa`) und für Android (`.apk`). Sie ist aufgebaut wie die Dashboard-Karte und liest dieselben Flugblätter direkt am Handy:
+Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlarm als eigene App fürs iPhone (`.ipa`) und für Android (`.apk`). **Fürs iPhone nur per Sideloading, mit [Apples Einschränkungen](#iphone-sideloading-und-apples-einschränkungen) (u. a. Neu-Signieren alle 7 Tage).** Sie ist aufgebaut wie die Dashboard-Karte und liest dieselben Flugblätter direkt am Handy:
 
 - billigste 20er-Kiste, Literpreis und Märkte auf einen Blick
 - Umkreis-Karte mit den Filialen in der Nähe: Startpunkt ist der aktuelle Standort des Handys (nach Freigabe), sonst eine Adresse oder PLZ aus den Einstellungen; − / + für den Radius
@@ -60,7 +60,25 @@ Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlar
 
 **Android:** `BierAlarm-….apk` am Handy herunterladen, öffnen und „Unbekannte Apps installieren“ für den Browser erlauben.
 
-**iPhone (Sideloading, ohne Entwickler-Account):** `BierAlarm-….ipa` mit [AltStore](https://altstore.io), [SideStore](https://sidestore.io) oder [Sideloadly](https://sideloadly.io) und deiner Apple-ID aufs iPhone bringen. So installierte Apps laufen nach 7 Tagen ab; AltStore und SideStore verlängern sie automatisch. Ab iOS 16 einmal den Entwicklermodus einschalten (Einstellungen → Datenschutz & Sicherheit → Entwicklermodus).
+### iPhone: Sideloading und Apples Einschränkungen
+
+> [!WARNING]
+> **Die iPhone-App gibt es nicht im App Store.** Sie wird per *Sideloading* mit deiner eigenen, kostenlosen Apple-ID installiert. Apple erlaubt das nur mit diesen Einschränkungen:
+>
+> - **Nach 7 Tagen startet die App nicht mehr.** Die Signatur einer kostenlosen Apple-ID gilt nur 7 Tage. Die App bleibt am iPhone (mit deinen Einstellungen), öffnet sich aber erst wieder, wenn sie neu signiert wurde.
+> - **Höchstens 3 selbst installierte Apps** gleichzeitig pro Apple-ID, und höchstens 10 neue App-IDs pro Woche.
+> - **Erneuern ist Pflicht:** AltStore erneuert im Hintergrund, wenn der Computer mit AltServer im selben WLAN ist. SideStore erneuert am iPhone selbst. Mit Sideloadly musst du alle 7 Tage neu installieren.
+> - **Entwicklermodus:** Ab iOS 16 einmal einschalten (*Einstellungen → Datenschutz & Sicherheit → Entwicklermodus*, danach Neustart).
+> - **Keine Push-Nachrichten im Hintergrund:** Die App prüft und benachrichtigt nur, wenn du sie öffnest (höchstens alle 3 Stunden neu geladen).
+> - **Keine automatischen Updates:** Eine neue Version installierst du wieder per Sideloading.
+>
+> Ohne diese Einschränkungen ginge es nur mit einem bezahlten Apple-Entwickler-Account (99 € pro Jahr) oder über den App Store. Bequemer ist am iPhone die **Home Assistant Companion App**: Sie zeigt die Dashboard-Karte und schickt die BierAlarm-Benachrichtigungen ohne Ablaufdatum.
+
+**So geht's:**
+
+1. Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) die Datei `BierAlarm-….ipa` herunterladen.
+2. Mit [AltStore](https://altstore.io), [SideStore](https://sidestore.io) oder [Sideloadly](https://sideloadly.io) und deiner Apple-ID aufs iPhone bringen. Die `.ipa` ist unsigniert, das jeweilige Programm signiert sie mit deiner Apple-ID.
+3. Einmal den Entwicklermodus einschalten (siehe oben) und die App öffnen. Beim ersten Start fragt sie nach dem Standort und nach Mitteilungen.
 
 Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` baut daraus die iPhone-App. GitHub Actions baut die `.ipa` bei einem Tag `ios-v…` (`ios.yml`) und die `.apk` bei einem Tag `android-v…` (`android.yml`) und legt sie als Vorabversion unter Releases ab.
 

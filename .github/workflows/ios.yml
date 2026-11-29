@@ -57,4 +57,10 @@ jobs:
             - „Benachrichtigen bei“: Sorten antippen, Preis-Alarm für jede Kiste
             - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
 
-            **Installieren (Sideloading, ohne Entwickler-Account):** `BierAlarm-….ipa` mit [AltStore](https://altstore.io), [SideStore](https://sidestore.io) oder [Sideloadly](https://sideloadly.io) und deiner Apple-ID aufs iPhone bringen. So installierte Apps laufen nach 7 Tagen ab; AltStore und SideStore verlängern sie automatisch. Ab iOS 16 einmal den Entwicklermodus einschalten (Einstellungen → Datenschutz & Sicherheit → Entwicklermodus).
+            > **Nicht im App Store, nur per Sideloading mit deiner Apple-ID. Apples Einschränkungen:**
+            > - Nach **7 Tagen** startet die App nicht mehr, bis sie neu signiert wird (AltStore/SideStore erneuern automatisch, Sideloadly nicht). Einstellungen bleiben erhalten.
+            > - Höchstens **3 selbst installierte Apps** pro Apple-ID, 10 neue App-IDs pro Woche.
+            > - Ab iOS 16 einmal den **Entwicklermodus** einschalten (Einstellungen → Datenschutz & Sicherheit → Entwicklermodus).
+            > - Benachrichtigungen nur beim Öffnen der App, keine automatischen Updates.
+
+            **Installieren:** `BierAlarm-….ipa` herunterladen und mit [AltStore](https://altstore.io), [SideStore](https://sidestore.io) oder [Sideloadly](https://sideloadly.io) und deiner Apple-ID aufs iPhone bringen. Details: [README](https://github.com/Urtyp50/BierAlarm#iphone-sideloading-und-apples-einschr%C3%A4nkungen).
