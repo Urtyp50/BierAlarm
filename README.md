@@ -9,6 +9,14 @@
 
 Home-Assistant-Integration, die **Bieraktionen** in den Flugblättern österreichischer Supermärkte findet. Sie zeigt sie in einer eigenen Seite in der Seitenleiste an und schlägt Alarm, wenn deine Lieblingsmarke in Aktion ist oder der Literpreis unter dein Limit fällt.
 
+## Screenshots
+
+| Home Assistant (Dashboard-Karte) | App: Übersicht | App: Aktionen und Alarme |
+|---|---|---|
+| <img src="docs/screenshots/home-assistant.png" width="260" alt="BierAlarm-Karte in Home Assistant"> | <img src="docs/screenshots/app-uebersicht.png" width="260" alt="BierAlarm-App mit Umkreis-Karte"> | <img src="docs/screenshots/app-alarme.png" width="260" alt="BierAlarm-App mit Preis-Alarm und Sorten"> |
+
+Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich aus.
+
 ## Was es kann
 
 | Markt | Quelle | KI nötig? |
@@ -45,7 +53,7 @@ Home-Assistant-Integration, die **Bieraktionen** in den Flugblättern österreic
 Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlarm als eigene App fürs iPhone (`.ipa`) und für Android (`.apk`). Sie ist aufgebaut wie die Dashboard-Karte und liest dieselben Flugblätter direkt am Handy:
 
 - billigste 20er-Kiste, Literpreis und Märkte auf einen Blick
-- Umkreis-Karte mit den Filialen in der Nähe (Startpunkt als Adresse oder PLZ in den Einstellungen) und − / + für den Radius
+- Umkreis-Karte mit den Filialen in der Nähe: Startpunkt ist der aktuelle Standort des Handys (nach Freigabe), sonst eine Adresse oder PLZ aus den Einstellungen; − / + für den Radius
 - Suche und Markt-Filter, alle Aktionen mit Preis pro 20er-Kiste, Entfernung und Preisbalken
 - „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste
 - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)

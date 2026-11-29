@@ -39,6 +39,7 @@ if [ ! -d bieralarm-ios ]; then
 fi
 cd bieralarm-ios
 grep -q BANotifier main.m || { printf '\n' >> main.m; cat "$REPO/ios/BANotifier.m" >> main.m; }
+grep -q BALocation main.m || { printf '\n' >> main.m; cat "$REPO/ios/BALocation.m" >> main.m; }
 sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 15.0;/' bieralarm.xcodeproj/project.pbxproj
 /usr/libexec/PlistBuddy \
   -c "Set :CFBundleIdentifier io.github.urtyp50.bieralarm" \
@@ -46,6 +47,8 @@ sed -i '' 's/IPHONEOS_DEPLOYMENT_TARGET = [0-9.]*;/IPHONEOS_DEPLOYMENT_TARGET = 
   -c "Set :CFBundleShortVersionString $VERSION" \
   -c "Set :CFBundleVersion $VERSION" \
   bieralarm-Info.plist
+/usr/libexec/PlistBuddy -c "Delete :NSLocationWhenInUseUsageDescription" bieralarm-Info.plist 2>/dev/null || true
+/usr/libexec/PlistBuddy -c "Add :NSLocationWhenInUseUsageDescription string 'BierAlarm zeigt die Märkte im Umkreis deines aktuellen Standorts. Der Standort bleibt am iPhone; an OpenStreetMap geht nur ein grob gerundeter Bereich.'" bieralarm-Info.plist
 # app icon for the home screen
 python3 - "$REPO/android/icon.png" <<'EOF' || true
 import json, os, shutil, subprocess, sys
@@ -65,7 +68,7 @@ EOF
 xcodebuild -project bieralarm.xcodeproj -scheme bieralarm -configuration Release \
   -sdk iphoneos -destination 'generic/platform=iOS' -derivedDataPath build \
   ARCHS=arm64 ONLY_ACTIVE_ARCH=NO \
-  OTHER_LDFLAGS='$(inherited) -framework UserNotifications' \
+  OTHER_LDFLAGS='$(inherited) -framework UserNotifications -framework CoreLocation' \
   CODE_SIGNING_ALLOWED=NO CODE_SIGNING_REQUIRED=NO CODE_SIGN_IDENTITY="" \
   build | grep -E "error:|BUILD (SUCCEEDED|FAILED)" || true
 

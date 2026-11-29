@@ -20,7 +20,7 @@ from kivy.clock import Clock
 from kivy.core.text import LabelBase
 from kivy.core.window import Window
 from kivy.factory import Factory
-from kivy.graphics import Color, Ellipse, Line, RoundedRectangle
+from kivy.graphics import Color, Ellipse, Line, Rectangle, RoundedRectangle
 from kivy.lang import Builder
 from kivy.metrics import dp
 from kivy.properties import BooleanProperty, ColorProperty, ListProperty, NumericProperty, ObjectProperty, StringProperty
@@ -31,7 +31,6 @@ from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
 from kivy.uix.label import Label
 from kivy.uix.screenmanager import FadeTransition, Screen, ScreenManager
-from kivy.uix.stencilview import StencilView
 from kivy.uix.textinput import TextInput
 from kivy.uix.togglebutton import ToggleButton
 from kivy.uix.widget import Widget
@@ -133,22 +132,35 @@ KV = """
         Color:
             rgba: hexc('#2f2f2f')
         Rectangle:
+            texture: app.white
             pos: self.x, self.top - 1
             size: self.width, 1
 
 <RoundBox>:
+    # Frames are drawn as two filled shapes (frame colour, then the box inset by 1 px), not as lines:
+    # some phones draw stray lines for many rounded Line instructions.
     canvas.before:
+        Color:
+            rgba: self.outline
+        RoundedRectangle:
+            texture: app.white
+            pos: self.pos
+            size: self.size
+            radius: [max(min(self.radius, self.width / 2 - 0.5, self.height / 2 - 0.5), 0)]
+        Color:
+            rgba: hexc('#1c1c1c') if self.outline[3] > 0 else (0, 0, 0, 0)
+        RoundedRectangle:
+            texture: app.white
+            pos: self.x + 1, self.y + 1
+            size: max(self.width - 2, 0), max(self.height - 2, 0)
+            radius: [max(min(self.radius - 1, self.width / 2 - 1.5, self.height / 2 - 1.5), 0)]
         Color:
             rgba: self.bg
         RoundedRectangle:
-            pos: self.pos
-            size: self.size
-            radius: [self.radius]
-        Color:
-            rgba: self.outline
-        Line:
-            rounded_rectangle: self.x + 0.5, self.y + 0.5, max(self.width - 1, 1), max(self.height - 1, 1), self.radius
-            width: 1
+            texture: app.white
+            pos: (self.x + 1, self.y + 1) if self.outline[3] > 0 else self.pos
+            size: (max(self.width - 2, 0), max(self.height - 2, 0)) if self.outline[3] > 0 else self.size
+            radius: [max(min(self.radius - (1 if self.outline[3] > 0 else 0), self.width / 2 - 1.5, self.height / 2 - 1.5), 0)]
 
 <IconButton>:
     font_name: 'mdi'
@@ -263,6 +275,7 @@ KV = """
             Color:
                 rgba: hexc('#111111')
             Rectangle:
+                texture: app.white
                 pos: self.pos
                 size: self.size
         ScrollView:
@@ -291,6 +304,7 @@ KV = """
             Color:
                 rgba: hexc('#111111')
             Rectangle:
+                texture: app.white
                 pos: self.pos
                 size: self.size
         BoxLayout:
@@ -328,6 +342,19 @@ KV = """
                     height: self.minimum_height
                 Heading:
                     text: 'STARTPUNKT FÜR DEN UMKREIS'
+                ToggleButton:
+                    id: use_location
+                    text: 'Aktuellen Standort verwenden'
+                    size_hint_y: None
+                    height: dp(44)
+                    bold: True
+                    background_normal: ''
+                    background_down: ''
+                    background_color: hexc('#e65100') if self.state == 'down' else hexc('#282828')
+                Txt:
+                    font_size: '12sp'
+                    color: hexc('#9e9e9e')
+                    text: 'Oder einen festen Startpunkt eingeben:'
                 BoxLayout:
                     size_hint_y: None
                     height: dp(44)
@@ -367,7 +394,7 @@ KV = """
                 Txt:
                     font_size: '12sp'
                     color: hexc('#9e9e9e')
-                    text: 'Die Adresse wird an OpenStreetMap geschickt, um sie zu finden. Die Filialen kommen einmal pro Woche von OpenStreetMap; dabei wird nur ein grob gerundeter Bereich abgefragt. INTERSPAR und HOFER laden ihr PDF-Flugblatt einmal pro Woche (bis ca. 45 MB), am besten im WLAN.'
+                    text: 'Der Standort bleibt am Handy; für den Straßennamen geht nur eine auf ca. 100 m gerundete Position an OpenStreetMap, eine eingegebene Adresse wird dort gesucht. Die Filialen kommen einmal pro Woche von OpenStreetMap; dabei wird nur ein grob gerundeter Bereich abgefragt. INTERSPAR und HOFER laden ihr PDF-Flugblatt einmal pro Woche (bis ca. 45 MB), am besten im WLAN.'
                 FlatButton:
                     text: 'Speichern'
                     background_color: hexc('#e65100')
@@ -435,8 +462,12 @@ class SettingsScreen(Screen):
     pass
 
 
-class MapView(StencilView, FloatLayout):
-    """OpenStreetMap tiles around the start point, the radius circle and the branches (like the card)."""
+class MapView(FloatLayout):
+    """OpenStreetMap tiles around the start point, the radius circle and the branches (like the card).
+
+    Tiles are cut to the visible part by hand (texture regions) instead of a StencilView,
+    which does not clip reliably on every phone.
+    """
 
     def __init__(self, app, **kwargs):  # noqa: ANN001
         super().__init__(**kwargs)
@@ -455,7 +486,12 @@ class MapView(StencilView, FloatLayout):
         self.sig = sig
         self.clear_widgets()  # (canvas.after belongs to the StencilView, so the circle gets its own widget)
         if not home or radius <= 0:
-            msg = "Startpunkt in den Einstellungen festlegen" if not home else "Umkreis aus – alle Märkte werden gezeigt"
+            if home:
+                msg = "Umkreis aus – alle Märkte werden gezeigt"
+            elif f.settings.get("use_location", True) and not self.app.location_denied:
+                msg = "Standort wird gesucht …"
+            else:
+                msg = "Standort freigeben oder in den Einstellungen einen Startpunkt festlegen"
             self.add_widget(Label(text=msg, color=hexc(TXT2), font_size="13sp", size_hint=(None, None), pos=self.pos,
                                   size=self.size, text_size=(w - dp(32), None), halign="center"))
             return
@@ -477,24 +513,33 @@ class MapView(StencilView, FloatLayout):
         cx, cy = px(lat, lon)
         left, top = cx - wd / 2, cy - hd / 2
         maxt = 2 ** z
+        layer = Widget(size_hint=(None, None), size=(1, 1), pos=self.pos)
+        self.add_widget(layer)
+        side = tsize * scale
         for tx in range(math.floor(left / tsize), math.floor((left + wd) / tsize) + 1):
             for ty in range(math.floor(top / tsize), math.floor((top + hd) / tsize) + 1):
                 if not 0 <= ty < maxt:
                     continue
-                img = Image(size_hint=(None, None), size=(tsize * scale + 1, tsize * scale + 1),
-                            pos=(self.x + (tx * tsize - left) * scale, self.top - (ty * tsize - top + tsize) * scale),
-                            fit_mode="fill", color=(0.62, 0.62, 0.62, 1), opacity=0)
-                self.add_widget(img)
-                self.app.load_file(img, lambda tx=tx, ty=ty: f.tile(z, tx % maxt, ty))
+                x0 = self.x + (tx * tsize - left) * scale
+                y0 = self.top - (ty * tsize - top + tsize) * scale
+                ix0, iy0 = max(x0, self.x), max(y0, self.y)
+                ix1, iy1 = min(x0 + side, self.right), min(y0 + side, self.top)
+                if ix1 <= ix0 or iy1 <= iy0:
+                    continue
+                part = ((ix0 - x0) / side, (iy0 - y0) / side, (ix1 - ix0) / side, (iy1 - iy0) / side)
+                self.app.load_tile(layer, (ix0, iy0, ix1 - ix0, iy1 - iy0), part,
+                                   lambda tx=tx, ty=ty: f.tile(z, tx % maxt, ty))
         mpp = 156543.03 * cos / 2 ** z / k
         r = radius * 1000 / mpp * scale
         mx, my = self.center_x, self.center_y
         ring = Widget(size_hint=(None, None), size=(1, 1), pos=(mx, my))
         with ring.canvas:
             Color(0.9, 0.32, 0, 0.08)
-            Ellipse(pos=(mx - r, my - r), size=(2 * r, 2 * r))
+            Ellipse(pos=(mx - r, my - r), size=(2 * r, 2 * r), texture=self.app.white)
             Color(*hexc(ORANGE))
-            Line(circle=(mx, my, r), dash_length=5, dash_offset=4, width=1)
+            # two thin rings: dashed or thick lines do not draw cleanly on every phone
+            Line(circle=(mx, my, r), width=1)
+            Line(circle=(mx, my, r - 1), width=1)
         self.add_widget(ring)
         nearest: dict[str, dict] = {}
         for b in branches:
@@ -503,10 +548,10 @@ class MapView(StencilView, FloatLayout):
         for b in sorted(branches, key=lambda b: nearest[b["store"]] is b):
             bx, by = px(b["lat"], b["lon"])
             x, y = (bx - left) * scale, (by - top) * scale
-            if x < -20 or y < -20 or x > w + 20 or y > h + 20:
-                continue
             near = nearest[b["store"]] is b
             size = dp(28) if near else dp(22)
+            if not (size / 2 <= x <= w - size / 2 and size / 2 <= y <= h - size / 2):
+                continue  # only pins that fit completely on the map
             pin = RoundBox(size_hint=(None, None), size=(size, size), radius=dp(7),
                            bg=hexc(STORE_COLORS.get(b["store"], "#546e7a")),
                            outline=(1, 1, 1, 1) if near else (1, 1, 1, 0.8),
@@ -534,6 +579,20 @@ class BierAlarmApp(App):
     regions = ListProperty(BILLA_REGIONS)
     lidl_regions = ListProperty(list(LIDL_REGIONS.values()))
 
+    @property
+    def white(self):  # noqa: ANN201
+        """Plain 1x1 white texture for colour fills.
+
+        Without it, some iPhone graphics drivers reuse the last map tile as texture for plain
+        fills, which shows up as stray dark lines across the card.
+        """
+        if not hasattr(self, "_white"):
+            from kivy.graphics.texture import Texture  # noqa: PLC0415
+
+            self._white = Texture.create(size=(1, 1), colorfmt="rgba")
+            self._white.blit_buffer(b"\xff\xff\xff\xff", colorfmt="rgba", bufferfmt="ubyte")
+        return self._white
+
     def mdi(self, name: str) -> str:
         return ICON[name]
 
@@ -551,6 +610,8 @@ class BierAlarmApp(App):
         self._refresh_ev = None
         self._type_ev = None
         self._new_home = None
+        self.location_denied = False
+        self._loc_ev = None
         self.sm = ScreenManager(transition=FadeTransition(duration=0.12))
         self.main = MainScreen(name="main")
         self.settings_screen = SettingsScreen(name="settings")
@@ -561,11 +622,12 @@ class BierAlarmApp(App):
 
     def on_start(self):
         self._read_safe_area()
-        self._ask_notification_permission()
+        self._ask_permissions()
         self.render()
         self.refresh()
 
     def on_resume(self):
+        self.locate()
         self.refresh()
 
     def _build_card(self) -> None:
@@ -619,7 +681,8 @@ class BierAlarmApp(App):
         urow.add_widget(Label(text=ICON["home_marker"], font_name="mdi", font_size="22sp", color=hexc(ORANGE),
                               size_hint_x=None, width=dp(26)))
         addr = BoxLayout(orientation="vertical")
-        addr.add_widget(fit(Label(text="Startpunkt", font_size="12sp", color=hexc(TXT2), halign="left", valign="bottom")))
+        self.addr_em = fit(Label(text="Startpunkt", font_size="12sp", color=hexc(TXT2), halign="left", valign="bottom"))
+        addr.add_widget(self.addr_em)
         self.addr = fit(Label(font_size="14sp", bold=True, color=hexc(TXT), halign="left", valign="top", shorten=True,
                               shorten_from="right"))
         addr.add_widget(self.addr)
@@ -835,7 +898,15 @@ class BierAlarmApp(App):
         r = f.radius_km
         self.radius_step.value = r
         self.radius_step.display = f"{num(r, 0)} km" if r else "aus"
-        self.addr.text = (f.home or {}).get("address") or "Noch nicht festgelegt – Einstellungen"
+        home = f.home or {}
+        located = home.get("source") == "device"
+        self.addr_em.text = "Startpunkt · aktueller Standort" if located else "Startpunkt"
+        if home:
+            self.addr.text = home.get("address") or "Aktueller Standort"
+        elif f.settings.get("use_location", True) and not self.location_denied:
+            self.addr.text = "Standort wird gesucht …"
+        else:
+            self.addr.text = "Noch nicht festgelegt – Einstellungen"
         n = len(f.branches())
         self.lbl_u.right_text = "wird geändert …" if self.radius_step.pending else (f"{n} Filialen" if n else "")
         self.map.redraw(force=True)
@@ -1043,6 +1114,31 @@ class BierAlarmApp(App):
             self.card.remove_widget(self.diag_sec)
 
     # ---------------------------------------------------------------- images
+    def load_tile(self, layer: Widget, rect: tuple, part: tuple, fetch) -> None:  # noqa: ANN001
+        """Map tile in the background; only the visible part (fractions of the tile) is drawn."""
+
+        def work():  # noqa: ANN202
+            try:
+                path = fetch()
+            except Exception:  # noqa: BLE001
+                return
+            Clock.schedule_once(lambda _dt: show(path))
+
+        def show(path):  # noqa: ANN001, ANN202
+            try:
+                from kivy.core.image import Image as CoreImage  # noqa: PLC0415
+
+                tex = CoreImage(path).texture
+            except Exception:  # noqa: BLE001
+                return
+            fx, fy, fw, fh = part
+            region = tex.get_region(fx * tex.width, fy * tex.height, fw * tex.width, fh * tex.height)
+            with layer.canvas:
+                Color(0.62, 0.62, 0.62, 1)
+                Rectangle(texture=region, pos=rect[:2], size=rect[2:])
+
+        threading.Thread(target=work, daemon=True).start()
+
     def load_file(self, img: Image, fetch, white: bool = False) -> None:  # noqa: ANN001
         """Download in the background, then show it; a picture that fails stays hidden."""
 
@@ -1063,7 +1159,7 @@ class BierAlarmApp(App):
             if white:  # product photos on a white tile, like in the card
                 with img.canvas.before:
                     Color(1, 1, 1, 1)
-                    rect = RoundedRectangle(pos=img.pos, size=img.size, radius=[dp(8)])
+                    rect = RoundedRectangle(pos=img.pos, size=img.size, radius=[dp(8)], texture=self.white)
                 img.bind(pos=lambda w, p: setattr(rect, "pos", p))
             img.opacity = 1
 
@@ -1084,8 +1180,13 @@ class BierAlarmApp(App):
         ids.region.text = s.get("region") or "Wien"
         ids.lidl_region.text = LIDL_REGIONS.get(str(s.get("lidl_region", "1")), LIDL_REGIONS["1"])
         home = self.fetcher.home
+        ids.use_location.state = "down" if s.get("use_location", True) else "normal"
         ids.address.text = ""
-        ids.address_info.text = f"Aktuell: {home['address']}" if home else "Noch kein Startpunkt – ohne ihn gibt es keinen Umkreis."
+        if home:
+            where = "aktueller Standort" if home.get("source") == "device" else "feste Adresse"
+            ids.address_info.text = f"Jetzt: {home['address']} ({where})"
+        else:
+            ids.address_info.text = "Noch kein Startpunkt – ohne ihn gibt es keinen Umkreis."
         self._new_home = None
         self.sm.current = "settings"
 
@@ -1117,19 +1218,26 @@ class BierAlarmApp(App):
     def save_settings(self) -> None:
         ids = self.settings_screen.ids
         s = self.fetcher.settings
-        before = (sorted(s["stores"]), s.get("region"), s.get("lidl_region"), s.get("home"))
+        before = (sorted(s["stores"]), s.get("region"), s.get("lidl_region"), s.get("home"), s.get("use_location"))
         s["stores"] = [b.store for b in reversed(ids.stores.children) if b.state == "down"]
         s["region"] = ids.region.text
         s["lidl_region"] = next((k for k, v in LIDL_REGIONS.items() if v == ids.lidl_region.text), "1")
+        use_location = ids.use_location.state == "down"
         if self._new_home:
+            # an address entered by hand wins over the device position
             s["home"] = self._new_home
+            use_location = False
             if not s.get("radius_km"):
-                s["radius_km"] = 7
+                s["radius_km"] = 5
+        elif use_location and not s.get("use_location", True) and (s.get("home") or {}).get("source") == "address":
+            s["home"] = None  # back to the device position
+        s["use_location"] = use_location
         self.fetcher.save_settings()
         self.show_main()
-        if before != (sorted(s["stores"]), s.get("region"), s.get("lidl_region"), s.get("home")):
+        if before != (sorted(s["stores"]), s.get("region"), s.get("lidl_region"), s.get("home"), s.get("use_location")):
             self.render()
             self.refresh(force=True)
+            self.locate()
 
     def show_main(self) -> None:
         self.sm.current = "main"
@@ -1149,7 +1257,8 @@ class BierAlarmApp(App):
             pass
         self.safe_top, self.safe_bottom = dp(top), dp(bottom)
 
-    def _ask_notification_permission(self) -> None:
+    def _ask_permissions(self) -> None:
+        """Notifications and location; the location is looked up once the answer is there."""
         try:
             if platform == "ios":
                 from pyobjus import autoclass  # noqa: PLC0415
@@ -1158,9 +1267,92 @@ class BierAlarmApp(App):
             elif platform == "android":
                 from android.permissions import Permission, request_permissions  # noqa: PLC0415
 
-                request_permissions([Permission.POST_NOTIFICATIONS])
+                request_permissions(
+                    [Permission.POST_NOTIFICATIONS, Permission.ACCESS_COARSE_LOCATION, Permission.ACCESS_FINE_LOCATION],
+                    lambda *_: Clock.schedule_once(lambda _dt: self.locate()),
+                )
+                return
         except Exception:  # noqa: BLE001 - older systems: no runtime permission needed
             pass
+        self.locate()
+
+    # --------------------------------------------------------------- location
+    def locate(self) -> None:
+        """Ask the phone for its position (only when 'Aktuellen Standort verwenden' is on)."""
+        if not self.fetcher.settings.get("use_location", True) or self._loc_ev:
+            return
+        if platform == "ios":
+            try:
+                from pyobjus import autoclass  # noqa: PLC0415
+
+                loc = autoclass("BALocation")
+                loc.start()
+            except Exception:  # noqa: BLE001
+                return
+            tries = {"n": 0}
+
+            def poll(_dt):  # noqa: ANN001, ANN202
+                tries["n"] += 1
+                if loc.hasFix():
+                    self._located(loc.latitude(), loc.longitude())
+                elif loc.denied():
+                    self._no_location()
+                elif tries["n"] < 30:
+                    return True
+                self._loc_ev = None
+                return False
+
+            self._loc_ev = Clock.schedule_interval(poll, 1)
+        elif platform == "android":
+            self._android_location()
+
+    def _android_location(self) -> None:
+        try:
+            from android.permissions import Permission, check_permission  # noqa: PLC0415
+            from jnius import autoclass  # noqa: PLC0415
+
+            if not (check_permission(Permission.ACCESS_COARSE_LOCATION) or check_permission(Permission.ACCESS_FINE_LOCATION)):
+                self._no_location()
+                return
+            activity = autoclass("org.kivy.android.PythonActivity").mActivity
+            manager = activity.getSystemService(autoclass("android.content.Context").LOCATION_SERVICE)
+            best = None
+            for provider in manager.getProviders(True).toArray():
+                loc = manager.getLastKnownLocation(provider)
+                if loc is not None and (best is None or loc.getTime() > best.getTime()):
+                    best = loc
+            if best is not None:
+                self._located(best.getLatitude(), best.getLongitude())
+                return
+            from plyer import gps  # noqa: PLC0415 - no position known yet: ask for a fresh one
+
+            def on_location(**kwargs):  # noqa: ANN003, ANN202
+                gps.stop()
+                Clock.schedule_once(lambda _dt: self._located(float(kwargs["lat"]), float(kwargs["lon"])))
+
+            gps.configure(on_location=on_location)
+            gps.start(minTime=1000, minDistance=0)
+        except Exception:  # noqa: BLE001 - no location service: keep the saved start point
+            pass
+
+    def _no_location(self) -> None:
+        self.location_denied = True
+        self.render_radius()
+
+    def _located(self, lat: float, lon: float) -> None:
+        self.location_denied = False
+
+        def work():  # noqa: ANN202
+            changed = self.fetcher.set_device_location(lat, lon)
+            Clock.schedule_once(lambda _dt: self._location_done(changed))
+
+        threading.Thread(target=work, daemon=True).start()
+
+    def _location_done(self, changed: bool) -> None:
+        if changed:
+            self.render_radius()
+            self.render_header()
+            self.refresh(force=True)
 
     def _notify(self, deals) -> None:  # noqa: ANN001
         lines = [

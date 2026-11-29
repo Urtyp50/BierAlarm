@@ -5,14 +5,14 @@ package.domain = io.github.urtyp50
 source.dir = .
 source.include_exts = py,png,ttf
 source.exclude_dirs = bin,.buildozer,__pycache__
-version = 0.2.0
+version = 0.3.0
 requirements = python3,kivy==2.3.0,pypdf,certifi,tzdata,plyer
 orientation = portrait
 fullscreen = 0
 icon.filename = %(source.dir)s/icon.png
 presplash.filename = %(source.dir)s/icon.png
 android.presplash_color = #121517
-android.permissions = INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS
+android.permissions = INTERNET, ACCESS_NETWORK_STATE, POST_NOTIFICATIONS, ACCESS_COARSE_LOCATION, ACCESS_FINE_LOCATION
 android.api = 34
 android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a

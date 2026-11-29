@@ -47,8 +47,10 @@ DEFAULT_SETTINGS = {
     "favorites": "",
     "max_crate_price": 0,
     "radius_km": 0,
-    "home": None,  # {"lat": .., "lon": .., "address": ".."} from the address in the settings
+    "home": None,  # {"lat", "lon", "address", "source": "device" | "address"}
+    "use_location": True,  # start point = current position of the phone
 }
+MOVE_KM = 0.3  # a new device position counts only after moving this far
 NEARBY_MAX_AGE_DAYS = 7
 GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
 TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
@@ -204,7 +206,30 @@ class Fetcher:
             "lat": round(float(hit["lat"]), 5),
             "lon": round(float(hit["lon"]), 5),
             "address": nearby.parse_address(hit) or query,
+            "source": "address",
         }
+
+    def set_device_location(self, lat: float, lon: float) -> bool:
+        """Use the phone's position as start point. True if it changed (then reload)."""
+        if not self.settings.get("use_location", True):
+            return False
+        home = self.home
+        if home and home.get("source") == "device" and nearby.distance_km(home["lat"], home["lon"], lat, lon) < MOVE_KM:
+            return False
+        # Rounded to about 100 m, like the integration: OpenStreetMap never gets the exact position.
+        lat, lon = round(lat, 3), round(lon, 3)
+        address = None
+        try:
+            params = urllib.parse.urlencode(nearby.reverse_params(lat, lon))
+            address = nearby.parse_address(json.loads(get(f"{nearby.REVERSE_URL}?{params}", agent=nearby.USER_AGENT)))
+        except Exception:  # noqa: BLE001 - the address is only a label
+            pass
+        first = not home
+        self.settings["home"] = {"lat": lat, "lon": lon, "address": address or "Aktueller Standort", "source": "device"}
+        if first and not self.settings.get("radius_km"):
+            self.settings["radius_km"] = 5
+        self.save_settings()
+        return True
 
     def nearby_branches(self) -> dict[str, list[dict]] | None:
         """Branches within the radius per store (None = radius off or no start point)."""
