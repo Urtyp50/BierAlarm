@@ -44,6 +44,13 @@ function matchesBrand(deal, brands) {
 const isFavorite = (d) => S.favorites.length > 0 && matchesBrand(d, S.favorites);
 const isMatch = (d) => isFavorite(d) || (S.limit > 0 && d.price_per_crate != null && d.price_per_crate <= S.limit);
 
+// OpenStreetMap servers are sometimes slow or overloaded: never wait for them for long
+async function fetchWithin(url, options, ms) {
+  const ctrl = new AbortController();
+  const timer = setTimeout(() => ctrl.abort(), ms);
+  try { return await fetch(url, { ...options, signal: ctrl.signal }); } finally { clearTimeout(timer); }
+}
+
 // ------------------------------------------------------------------- distance
 function km(lat1, lon1, lat2, lon2) {
   const r = (x) => (x * Math.PI) / 180;
@@ -64,7 +71,7 @@ async function loadNearby() {
   const byId = Object.fromEntries(Object.entries(WIKIDATA).map(([s, q]) => [q, s]));
   for (const url of OVERPASS) {
     try {
-      const resp = await fetch(url, { method: "POST", body: new URLSearchParams({ data: query }) });
+      const resp = await fetchWithin(url, { method: "POST", body: new URLSearchParams({ data: query }) }, 12e3);
       if (!resp.ok) continue;
       const found = {};
       for (const el of (await resp.json()).elements || []) {
@@ -91,7 +98,7 @@ async function loadNearby() {
 async function reverse(lat, lon) {
   const p = new URLSearchParams({ format: "jsonv2", lat: lat.toFixed(3), lon: lon.toFixed(3), zoom: 17, addressdetails: 1, "accept-language": "de" });
   try {
-    const a = ((await (await fetch(`${NOMINATIM}?${p}`)).json()) || {}).address || {};
+    const a = ((await (await fetchWithin(`${NOMINATIM}?${p}`, {}, 8e3)).json()) || {}).address || {};
     const street = a.road || a.pedestrian || a.hamlet;
     const town = a.city || a.town || a.village || a.municipality;
     const place = [a.postcode, town].filter(Boolean).join(" ");
@@ -131,7 +138,8 @@ async function locate() {
   status("");
   save();
   showRegions();
-  await loadNearby();
+  render();             // the deals at once ...
+  await loadNearby();   // ... the branches in the radius follow
   render();
   return true;
 }
