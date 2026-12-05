@@ -28,7 +28,7 @@ from bieralarm.const import (
     STORE_PENNY,
     USER_AGENT,
 )
-from bieralarm.models import Deal, matches_brand
+from bieralarm.models import Deal, Promo, group_promos, matches_brand, promo_days
 from bieralarm.sources import billa, hofer, interspar, lidl, mpreis, nearby, pdf_layout, penny
 
 TIMEOUT = 30
@@ -293,8 +293,15 @@ class Fetcher:
         return [Deal(**d) for d in self.cache.get("deals", [])]
 
     # ------------------------------------------------------------------- fetch
+    def promos(self) -> list[Promo]:
+        """Discounts on all beer ('bis zu 25 % auf Bier') that are still running."""
+        today = date.today().isoformat()
+        return [p for p in (Promo(**x) for x in self.cache.get("promos", [])) if not p.valid_to or p.valid_to >= today]
+
     def refresh(self) -> tuple[list[Deal], dict[str, str], list[Deal]]:
-        """Return (deals, errors per store, new alarm deals)."""
+        """Return (deals, errors per store, new alarm deals); new discounts are in self.new_promos."""
+        self._found_promos: dict[str, list[Promo]] = {}
+        self.new_promos: list[Promo] = []
         stores = [s for s in self.settings.get("stores", []) if s in ALL_STORES]
         errors: dict[str, str] = {}
         try:
@@ -338,7 +345,15 @@ class Fetcher:
 
         notified = set(self.cache.get("notified", []))
         new = [d for d in result if self.is_match(d) and d.id not in notified]
-        self.cache["notified"] = sorted(notified | {d.id for d in new})[-500:]
+        promos = {p.id: p for found in self._found_promos.values() for p in found if p.store in stores}
+        for name in errors:  # keep the discounts of a store that failed this time
+            owned = {STORE_BILLA, STORE_BILLA_PLUS} if name == "billa" else {name}
+            promos.update({p.id: p for p in self.promos() if p.store in owned})
+        promos = {i: p for i, p in promos.items() if not p.valid_to or p.valid_to >= today}
+        if self.favorites or float(self.settings.get("max_crate_price") or 0):
+            self.new_promos = [p for p in promos.values() if p.id not in notified]
+        self.cache["promos"] = [_promo_fields(p) for p in promos.values()]
+        self.cache["notified"] = sorted(notified | {d.id for d in new} | {p.id for p in self.new_promos})[-500:]
         self.cache["deals"] = [_fields(d) for d in result]
         self.cache["errors"] = errors
         self.cache["out_of_range"] = self.out_of_range
@@ -351,10 +366,13 @@ class Fetcher:
     def _pdf(self, key: str, store: str, download) -> list[Deal]:  # noqa: ANN001
         cached = self.cache["leaflets"].get(key)
         if cached and cached.get("parser") == pdf_layout.VERSION:
+            self._found_promos[key] = [Promo(**p) for p in cached.get("promos", [])]
             return [Deal(**d) for d in cached["deals"]]
-        deals = pdf_layout.parse(download(), store, key, date.today().year)
+        deals, promos = pdf_layout.parse_all(download(), store, key, date.today().year)
+        self._found_promos[key] = promos
         self.cache["leaflets"][key] = {"fetched": date.today().isoformat(), "parser": pdf_layout.VERSION,
-                                       "deals": [_fields(d) for d in deals]}
+                                       "deals": [_fields(d) for d in deals],
+                                       "promos": [_promo_fields(p) for p in promos]}
         return deals
 
     def _billa(self, stores: list[str]) -> list[Deal]:
@@ -429,6 +447,20 @@ def _interspar_pdf(flipbook: str) -> bytes:
             return get(location, binary=True)
         raise
     raise RuntimeError("PDF-Download nicht verfügbar")
+
+
+def _promo_fields(promo: Promo) -> dict:
+    data = promo.as_dict()
+    data.pop("id", None)
+    data.pop("title", None)
+    return data
+
+
+def promo_text(group: list[Promo]) -> tuple[str, str]:
+    """('BILLA & BILLA PLUS: bis zu 25 % auf Bier', 'Fr. 4.12. und Sa. 5.12. · Ausgenommen: Pfand ...')."""
+    first = group[0]
+    head = f"{' & '.join(store_name(p.store) for p in group)}: {first.title}"
+    return head, " · ".join(x for x in (promo_days(first.valid_from, first.valid_to), first.note) if x)
 
 
 def _fields(deal: Deal) -> dict:

@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 from dataclasses import asdict, dataclass, field
+from datetime import date as _date
 import hashlib
 import re
 import unicodedata
@@ -124,6 +125,67 @@ class Deal:
         return data
 
 
+@dataclass
+class Promo:
+    """A discount on a whole group of products, e.g. 'bis zu 25 % auf Bier' for two days."""
+
+    store: str
+    percent: int
+    category: str = "Bier"
+    up_to: bool = True  # the leaflets say 'bis zu'; stating it never overstates the discount
+    valid_from: str | None = None
+    valid_to: str | None = None
+    note: str | None = None  # footnote, e.g. 'Ausgenommen: Pfand. Nicht mit anderen Rabatten ...'
+    url: str | None = None
+    source: str = "pdf"
+
+    @property
+    def id(self) -> str:
+        key = "|".join(str(x) for x in ("promo", self.store, self.category, self.percent, self.valid_from, self.valid_to))
+        return hashlib.sha1(key.encode()).hexdigest()[:16]
+
+    @property
+    def title(self) -> str:
+        return f"{'bis zu ' if self.up_to else ''}{self.percent} % auf {self.category}"
+
+    def as_dict(self) -> dict:
+        data = asdict(self)
+        data.update(id=self.id, title=self.title)
+        return data
+
+
+_WEEKDAYS = ("Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa.", "So.")
+
+
+def promo_days(valid_from: str | None, valid_to: str | None) -> str:
+    """'Fr. 4.12. und Sa. 5.12.' or 'Do. 3.12. bis Mi. 9.12.'."""
+    def day(iso: str) -> str:
+        d = _date.fromisoformat(iso)
+        return f"{_WEEKDAYS[d.weekday()]} {d.day}.{d.month}."
+
+    if not valid_from or not valid_to:
+        return f"bis {day(valid_to)}" if valid_to else ""
+    if valid_from == valid_to:
+        return f"nur {day(valid_from)}"
+    gap = (_date.fromisoformat(valid_to) - _date.fromisoformat(valid_from)).days
+    return f"{day(valid_from)} {'und' if gap == 1 else 'bis'} {day(valid_to)}"
+
+
+def group_promos(promos: list[Promo]) -> list[list[Promo]]:
+    """BILLA and BILLA PLUS usually print the same discount: show it once for both.
+
+    Within a group the store with the footnote (conditions) comes first, then by store name.
+    """
+    groups: dict[tuple, list[Promo]] = {}
+    for promo in sorted(promos, key=lambda p: p.store):
+        groups.setdefault((promo.title, promo.valid_from, promo.valid_to), []).append(promo)
+    for group in groups.values():
+        note = next((p.note for p in group if p.note), None)
+        for promo in group:
+            promo.note = promo.note or note
+    return list(groups.values())
+
+
 _NUM = r"(\d+(?:[.,]\d+)?)"
 
 
@@ -162,7 +224,7 @@ def looks_like_beer(*texts: str | None) -> bool:
     blob = " ".join(t for t in texts if t).lower()
     if re.search(
         r"brot|mehl|backofen|waschmittel|chips|gebäck|semmel|käse|senf|essig|wurst|gulasch|ciabatta"
-        r"|gebacken|lagernd|lagerung|kaiserschmarr|kaisersemmel",
+        r"|gebacken|lagernd|lagerung|kaiserschmarr|kaisersemmel|knorr|suppe|teller",
         blob,
     ):
         return False

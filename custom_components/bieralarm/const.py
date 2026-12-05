@@ -68,6 +68,7 @@ USER_AGENT = (
 )
 
 EVENT_NEW_DEAL = f"{DOMAIN}_new_deal"
+EVENT_NEW_PROMO = f"{DOMAIN}_new_promo"
 SERVICE_REFRESH = "refresh"
 
 PANEL_URL_PATH = "bieralarm"

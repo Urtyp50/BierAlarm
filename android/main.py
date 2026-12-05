@@ -36,7 +36,8 @@ from kivy.uix.togglebutton import ToggleButton
 from kivy.uix.widget import Widget
 from kivy.utils import get_color_from_hex as hexc, platform
 
-from fetcher import ALL_STORES, Fetcher, store_name
+from fetcher import ALL_STORES, Fetcher, promo_text, store_name
+from bieralarm.models import group_promos
 from bieralarm.const import BILLA_REGIONS, LIDL_REGIONS
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)
@@ -50,7 +51,7 @@ ICON = {
     "bell_ring_outline": "\U000F009F", "magnify": "\U000F0349", "close": "\U000F0156", "minus": "\U000F0374",
     "plus": "\U000F0415", "home": "\U000F02DC", "home_marker": "\U000F05F8", "store": "\U000F04DC",
     "store_search": "\U000F18D2", "refresh": "\U000F0450", "cog": "\U000F0493", "chevron_down": "\U000F0140",
-    "chevron_up": "\U000F0143",
+    "chevron_up": "\U000F0143", "sale": "\U000F046F",
 }
 
 # Home Assistant dark theme + the card's colours
@@ -658,6 +659,13 @@ class BierAlarmApp(App):
         hdr.add_widget(cog)
         card.add_widget(hdr)
 
+        # discounts on all beer ('bis zu 25 % auf Bier'), only while one is running
+        self.promo_sec = Section()
+        self.promo_box = BoxLayout(orientation="vertical", spacing=dp(6), size_hint_y=None)
+        self.promo_box.bind(minimum_height=self.promo_box.setter("height"))
+        self.promo_sec.add_widget(self.promo_box)
+        self.card_header = hdr
+
         # best prices
         sec = Section()
         big = BoxLayout(size_hint_y=None, height=dp(62), spacing=dp(6))
@@ -790,8 +798,9 @@ class BierAlarmApp(App):
         self.errors = errors
         self.radius_step.pending = False
         self.render()
-        if new:
-            self._notify(new)
+        promos = getattr(self.fetcher, "new_promos", [])
+        if new or promos:
+            self._notify(new, promos)
 
     def _later(self, seconds: float = 1.2) -> None:
         """− / + like in the card: change at once, load after a short pause."""
@@ -831,12 +840,39 @@ class BierAlarmApp(App):
     # ----------------------------------------------------------------- render
     def render(self) -> None:
         self.render_header()
+        self.render_promos()
         self.render_stats()
         self.render_radius()
         self.render_store_chips()
         self.render_rows()
         self.render_beers()
         self.render_diag()
+
+    def render_promos(self) -> None:
+        groups = group_promos(self.fetcher.promos())
+        self.promo_box.clear_widgets()
+        for group in groups:
+            head, sub = promo_text(group)
+            box = RoundBox(size_hint_y=None, padding=(dp(12), dp(8)), spacing=dp(10), radius=dp(12),
+                           bg=(0.9, 0.32, 0, 0.14), outline=(0.9, 0.32, 0, 0.55))
+            box.add_widget(Label(text=ICON["sale"], font_name="mdi", font_size="26sp", color=hexc(ORANGE),
+                                 size_hint_x=None, width=dp(28)))
+            col = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(2))
+            title = Label(text=head, bold=True, font_size="14sp", color=hexc(ORANGE), halign="left", size_hint_y=None)
+            note = Label(text=sub, font_size="11sp", color=hexc(TXT2), halign="left", size_hint_y=None)
+            for lab in (title, note):
+                lab.bind(width=lambda w, v: setattr(w, "text_size", (v, None)),
+                         texture_size=lambda w, t: setattr(w, "height", t[1]))
+                col.add_widget(lab)
+            col.bind(minimum_height=col.setter("height"))
+            box.add_widget(col)
+            col.bind(height=lambda c, h, box=box: setattr(box, "height", h + dp(16)))
+            self.promo_box.add_widget(box)
+        shown = self.promo_sec.parent is not None
+        if groups and not shown:
+            self.card.add_widget(self.promo_sec, index=len(self.card.children) - 1)  # right below the header
+        elif not groups and shown:
+            self.card.remove_widget(self.promo_sec)
 
     def _crate_deals(self) -> list:
         return [d for d in self.deals if d.price_per_crate is not None]
@@ -1354,14 +1390,19 @@ class BierAlarmApp(App):
             self.render_header()
             self.refresh(force=True)
 
-    def _notify(self, deals) -> None:  # noqa: ANN001
-        lines = [
+    def _notify(self, deals, promos=()) -> None:  # noqa: ANN001
+        lines = [" ".join(promo_text(g)[:1]) + (f", {promo_text(g)[1].split(' · ')[0]}" if promo_text(g)[1] else "")
+                 for g in group_promos(list(promos))]
+        lines += [
             f"{store_name(d.store)}: {d.title} {euro(d.price)}"
             + (f" (20er-Kiste {euro(d.price_per_crate)})" if d.price_per_crate else "")
             + ("" if self.fetcher.is_favorite(d) else " (Preis-Alarm)")
             for d in deals[:5]
         ]
-        title = "Bier in Aktion" if len(deals) == 1 else f"{len(deals)} Bieraktionen"
+        if promos and not deals:
+            title = "Rabatt auf Bier"
+        else:
+            title = "Bier in Aktion" if len(deals) == 1 else f"{len(deals)} Bieraktionen"
         try:
             if platform == "ios":
                 from pyobjus import autoclass, objc_str  # noqa: PLC0415

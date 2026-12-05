@@ -35,18 +35,20 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 - **Umkreis** (`number.bieralarm_radius`, auch in der Karte mit − / + änderbar): nur Märkte mit einer Filiale im Umkreis (z. B. 7 km) um den Standort aus den Home-Assistant-Einstellungen. Die Filialen kommen einmal pro Woche von OpenStreetMap; dabei wird nur ein grob gerundeter Bereich abgefragt. Für die Adresse des Startpunkts in der Karte geht einmalig eine auf ca. 100 m gerundete Position an OpenStreetMap (Nominatim).
 - **Preis-Alarm** (`number.bieralarm_alarm_below_crate_price`): Glocke und Benachrichtigung, wenn eine 20er-Kiste höchstens so viel kostet. 0 = nur die gewählten Sorten.
 - **Sorten-Schalter**: `switch.bieralarm_alarm_zipfer_urtyp`, `switch.bieralarm_alarm_zipfer_marzen` usw., ein Schalter pro Biersorte: an = benachrichtigen. Jeder Schalter zeigt das Produktfoto der letzten Aktion dieser Sorte. Sie sind mit *Lieblingsmarken* in den Einstellungen verbunden. Dort trägst du auch eigene Sorten ein; nur die Marke (z. B. `Zipfer`) heißt alle Sorten.
+- **Rabatt auf alle Biere**: Aktionen wie „bis zu 25 % auf Bier“ (z. B. BILLA und BILLA PLUS am Freitag und Samstag) erscheinen als Banner in Karte und Seitenleiste, mit Tagen und Bedingungen aus der Fußnote, und lösen einmal eine Benachrichtigung aus, wenn du Sorten oder einen Preis-Alarm gewählt hast
 - **Alkoholgehalt** in % vol bei jeder Aktion: aus den Angaben des Markts, sonst ein typischer Wert der Sorte (in der Karte mit „ca.“ markiert)
 - **Filter für Dashboards**: `text.bieralarm_filter` (Suchtext, z. B. `Urtyp`) und `select.bieralarm_store_filter` (Markt)
 - **Alarm**: Benachrichtigung über eine `notify`-Entität (z. B. dein Handy) oder als Home-Assistant-Meldung. Jede Aktion wird nur einmal gemeldet.
-- **Event** `bieralarm_new_deal` für eigene Automationen
+- **Events** `bieralarm_new_deal` (neue Bieraktion) und `bieralarm_new_promo` (Rabatt auf alle Biere) für eigene Automationen
 - **Aktion** `bieralarm.refresh`, optional mit `reanalyse: true`, damit die KI die PDFs neu liest
 
 ### So werden PDF-Flugblätter gelesen
 
 1. BierAlarm lädt das PDF und liest Text samt Position auf der Seite, ganz ohne KI.
-2. Jeder Biername wird dem großen Preis darunter zugeordnet, dazu Packung, Aktion („6+6“, „-39 %“) und Normalpreis. Gültig-von/bis kommt von der Seite („von Do, 19.11. bis Mi, 25.11.“), sonst aus dem Kopf des Flugblatts.
-3. Nur wenn so kein Bier gefunden wird und eine **KI-Aufgabe** (`ai_task`) eingestellt ist, liest die KI die Bier-Seiten.
-4. Das Ergebnis wird pro Flugblatt gespeichert, das PDF wird also nur einmal pro Woche geladen.
+2. Jeder Biername wird dem großen Preis darunter zugeordnet, dazu Packung, Aktion („6+6“, „-39 %“) und Normalpreis. Gültig-von/bis kommt von der Seite („von Do, 19.11. bis Mi, 25.11.“ oder „Am Fr. 4.12. & Sa. 5.12.“), sonst vom Titelblatt. Hat eine Kachel einen „Do, Mo – Mi“- und einen „Fr & Sa“-Preis, werden beide als eigene Aktion gezeigt.
+3. Eine riesige Prozentzahl neben einem großen „BIER“ ist ein Rabatt auf alle Biere; die Bedingungen kommen aus der Fußnote daneben.
+4. Nur wenn so kein Bier gefunden wird und eine **KI-Aufgabe** (`ai_task`) eingestellt ist, liest die KI die Bier-Seiten.
+5. Das Ergebnis wird pro Flugblatt gespeichert, das PDF wird also nur einmal pro Woche geladen.
 
 ## App für iPhone und Android (ohne Home Assistant)
 
@@ -56,6 +58,7 @@ Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlar
 - Umkreis-Karte mit den Filialen in der Nähe: Startpunkt ist der aktuelle Standort des Handys (nach Freigabe), sonst eine Adresse oder PLZ aus den Einstellungen; − / + für den Radius
 - Suche und Markt-Filter, alle Aktionen mit Preis pro 20er-Kiste, Entfernung und Preisbalken
 - „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste
+- Banner für Rabatte auf alle Biere („bis zu 25 % auf Bier“)
 - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
 
 **Android:** `BierAlarm-….apk` am Handy herunterladen, öffnen und „Unbekannte Apps installieren“ für den Browser erlauben.

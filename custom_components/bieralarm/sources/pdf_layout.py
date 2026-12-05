@@ -17,9 +17,9 @@ from datetime import date
 import io
 import re
 
-from ..models import Deal, looks_like_beer, parse_volume
+from ..models import Deal, Promo, looks_like_beer, parse_volume
 
-VERSION = "layout-3"  # bump when the reader changes, so cached leaflets are read again
+VERSION = "layout-4"  # bump when the reader changes, so cached leaflets are read again
 PRICE_MIN_SIZE = 25.0  # font size of the big tile prices
 TEXT_MAX_SIZE = 12.5
 MAX_ABOVE = 190  # how far (pt) the name may sit above its price
@@ -34,6 +34,11 @@ _PERCENT = re.compile(r"^-\s?\d{1,2}\s?%$")
 _MULTI = re.compile(r"^\d{1,2}\s?\+\s?\d{1,2}$")
 _FOOTNOTE = re.compile(r"(\d)\)$")
 _FOOTNOTE_TEXT = re.compile(r"^(\d)\)\s*(.+)$")
+# 'AM FR. 4.12. & SA. 5.12. WIRD'S NOCH ...': offers on this page only on these days
+_DAYS = re.compile(r"(\d{1,2})\.\s?(\d{1,2})\.?,?\s*(?:&|UND)\s*(?:[A-ZÄÖÜa-zäöü]{2,10}\.?,?\s*)?(\d{1,2})\.\s?(\d{1,2})\.", re.I)
+PROMO_MIN_SIZE = 90.0  # the giant '25' of '25 % auf Bier'
+PROMO_WORD_SIZE = 40.0  # the large 'BIER' next to it
+_PROMO_WORD = re.compile(r"^BIER$", re.I)
 _DATES = re.compile(
     r"(\d{1,2})\.\s?(\d{1,2})\.?\s*BIS\s*(?:[A-ZÄÖÜa-zäöü]{2,10}\.?,?\s*)?(\d{1,2})\.\s?(\d{1,2})\.", re.I
 )
@@ -82,19 +87,81 @@ def _texts(frags: list[_Frag]) -> list[str]:
 
 
 def parse(pdf_bytes: bytes, store: str, url: str, year: int) -> list[Deal]:
+    return parse_all(pdf_bytes, store, url, year)[0]
+
+
+def parse_all(pdf_bytes: bytes, store: str, url: str, year: int) -> tuple[list[Deal], list[Promo]]:
+    """Beer offers and discounts on all beer ('bis zu 25 % auf Bier') of one leaflet."""
     from pypdf import PdfReader  # noqa: PLC0415 - heavy import, only when needed
 
     reader = PdfReader(io.BytesIO(pdf_bytes))
     pages = [_fragments(p) for p in reader.pages]
-    valid_from, valid_to = _validity([t for frags in pages for t in _texts(frags)], year)
+    # the cover says 'GÜLTIG VON DO., 3. 12. BIS MI., 9. 12.'; other pages may name longer ranges (Christmas)
+    valid_from, valid_to = (_validity(_texts(pages[0]), year) if pages else (None, None))
+    if not valid_from:
+        valid_from, valid_to = _validity([t for frags in pages for t in _texts(frags)], year)
     deals: dict[str, Deal] = {}
+    promos: dict[str, Promo] = {}
     for frags in pages:
-        page_from, page_to = _validity(_texts(frags), year)
+        page_from, page_to = _days(frags, year) or _validity(_texts(frags), year)
         for deal in _page_deals(frags, store, url):
-            deal.valid_from = page_from or valid_from
-            deal.valid_to = page_to or valid_to
+            weekdays = deal.extra.get("days") == "weekdays"  # 'DO, MO – MI' price: the whole leaflet week
+            deal.valid_from = valid_from if weekdays else page_from or valid_from
+            deal.valid_to = valid_to if weekdays else page_to or valid_to
             deals[deal.id] = deal
-    return list(deals.values())
+        for promo in _page_promos(frags, store, url):
+            promo.valid_from = page_from or valid_from
+            promo.valid_to = page_to or valid_to
+            promos.setdefault(promo.id, promo)
+    return list(deals.values()), list(promos.values())
+
+
+def _days(frags: list[_Frag], year: int) -> tuple[str, str] | None:
+    """Page header 'AM FR. 4.12. & SA. 5.12. WIRD'S NOCH ...' (only these days)."""
+    for f in frags:
+        if "WIRD" not in f.text.upper() and not f.text.upper().lstrip("IG").startswith("AM "):
+            continue
+        if m := _DAYS.search(f.text):
+            d1, m1, d2, m2 = (int(v) for v in m.groups())
+            try:
+                start = date(year, m1, d1)
+                end = date(year + 1 if m2 < m1 else year, m2, d2)
+            except ValueError:
+                return None
+            return start.isoformat(), end.isoformat()
+    return None
+
+
+def _page_promos(frags: list[_Frag], store: str, url: str) -> list[Promo]:
+    """A giant number ('25') next to a large 'BIER': a discount on all beer.
+
+    'BIS ZU', '%' and 'AUF' are drawn as graphics in the leaflets, so only the number and
+    the word are text. The footnote next to it ('2)') holds the conditions.
+    """
+    notes = {m.group(1): m.group(2) for f in frags if (m := _FOOTNOTE_TEXT.match(f.text))}
+    words = [f for f in frags if f.size >= PROMO_WORD_SIZE and _PROMO_WORD.match(f.text)]
+    promos = []
+    for big in frags:
+        if big.size < PROMO_MIN_SIZE or not re.fullmatch(r"\d{1,2}", big.text):
+            continue
+        percent = int(big.text)
+        if not 5 <= percent <= 70:
+            continue
+        word = min(
+            (w for w in words if abs(w.y - big.y) <= big.size * 1.2 and abs(w.x - big.x) <= 350),
+            key=lambda w: abs(w.y - big.y) + abs(w.x - big.x),
+            default=None,
+        )
+        if word is None:
+            continue  # e.g. '25 % auf Wein, Schaumwein & Spirituosen'
+        marks = [
+            f for f in frags
+            if re.fullmatch(r"\d\)", f.text) and abs(f.y - big.y) <= big.size * 1.2 and abs(f.x - big.x) <= 350
+        ]
+        mark = min(marks, key=lambda f: abs(f.y - big.y) + abs(f.x - big.x), default=None)
+        note = notes.get(mark.text[0]) if mark else None
+        promos.append(Promo(store=store, percent=percent, category="Bier", note=note, url=url))
+    return promos
 
 
 def _page_deals(frags: list[_Frag], store: str, url: str) -> list[Deal]:
@@ -140,12 +207,44 @@ def _page_deals(frags: list[_Frag], store: str, url: str) -> list[Deal]:
             if (_is_deal_text(f.text) or _REGULAR.search(f.text))
             and 0 < f.y - price.y <= 150 and -15 <= f.x - price.x <= 45
         ]
+        # BILLA Friday/Saturday pages: 'DO, MO – MI' price on top, the bigger 'FR & SA' price below
+        weekend = _weekend_price(frags, prices, price)
         deal = _build(price, block, package, deal_texts, notes, store, url)
         if deal and twin and _value(twin) > deal.price:
             deal.regular_price = _value(twin)
+        if deal and weekend:
+            deal.condition = " · ".join(x for x in ("Do, Mo – Mi", deal.condition) if x)
+            deal.extra["days"] = "weekdays"
+            weekend_texts = [
+                f for f in small + [f for f in frags if f.size > TEXT_MAX_SIZE and f.size < PRICE_MIN_SIZE]
+                if (_is_deal_text(f.text) or _REGULAR.search(f.text))
+                and 0 < f.y - weekend.y <= 150 and -15 <= f.x - weekend.x <= 45
+            ]
+            fr_sa = _build(weekend, block, package, weekend_texts, notes, store, url)
+            if fr_sa:
+                fr_sa.condition = " · ".join(x for x in ("Fr & Sa", fr_sa.condition) if x)
+                fr_sa.regular_price = fr_sa.regular_price or (deal.regular_price if deal.regular_price else None)
+                fr_sa.extra["days"] = "fr_sa"
+                deals.append(fr_sa)
         if deal:
             deals.append(deal)
     return deals
+
+
+def _weekend_price(frags: list[_Frag], prices: list[_Frag], price: _Frag) -> _Frag | None:
+    """The bigger 'FR & SA' price right below a 'DO, MO – MI' price, if the tile has one."""
+    label = next(
+        (f for f in frags if f.text.upper().replace(" ", "") == "FR&SA"
+         and abs(f.x - price.x) <= 40 and 0 < price.y - f.y <= 60),
+        None,
+    )
+    if label is None:
+        return None
+    below = [
+        p for p in prices
+        if p.size > price.size + 5 and abs(p.x - price.x) <= 40 and 0 < price.y - p.y <= 110 and p.y < label.y
+    ]
+    return max(below, key=lambda p: p.y, default=None)
 
 
 def _name_block(seed: _Frag, names: list[_Frag]) -> list[_Frag]:
@@ -247,7 +346,11 @@ def _order(conditions: list[str]) -> list[str]:
         c for c in conditions
         if c not in head and re.match(r"^(?:BEI|AB|JE)\b", c, re.I)
     ]
-    return [c.replace(" ", "") if _MULTI.match(c) else c for c in head] + [c.capitalize() for c in rest]
+    out: list[str] = []
+    for c in [c.replace(" ", "") if _MULTI.match(c) else c for c in head] + [c.capitalize() for c in rest]:
+        if c.lower() not in (o.lower() for o in out):  # the same note can be printed twice
+            out.append(c)
+    return out
 
 
 def _join(parts: list[str]) -> str:

@@ -147,6 +147,7 @@ def ws_deals(hass: HomeAssistant, connection: websocket_api.ActiveConnection, ms
             "radius_km": coordinator.radius_km,
             "nearby": (data.nearby if data else None) or {},
             "out_of_range": data.out_of_range if data else [],
+            "promos": [p.as_dict() for p in (data.promos if data else [])],
             "deals": [
                 {**d.as_dict(), "match": d.id in matches, "favorite": coordinator.is_favorite(d), "distance_km": coordinator.distance(d.store)}
                 for d in (data.deals if data else [])

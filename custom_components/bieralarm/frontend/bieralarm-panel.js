@@ -10,6 +10,29 @@ const day = (iso) => {
 };
 const safeUrl = (u) => (typeof u === "string" && /^https:\/\//.test(u) ? u : null);
 
+const WEEKDAYS = ["So.", "Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa."];
+const promoDay = (iso) => {
+  const d = new Date(`${iso}T12:00:00`);
+  return isNaN(d) ? "" : `${WEEKDAYS[d.getDay()]} ${d.getDate()}.${d.getMonth() + 1}.`;
+};
+// 'bis zu 25 % auf Bier' at BILLA and BILLA PLUS: one banner for both
+const promoGroups = (promos, names) => {
+  const groups = [];
+  for (const p of promos.slice().sort((a, b) => String(a.store).localeCompare(String(b.store)))) {
+    const store = names[p.store] || p.store;
+    const g = groups.find((x) => x.title === p.title && x.from === p.valid_from && x.to === p.valid_to);
+    if (g) { g.stores.push(store); g.note = g.note || p.note; }
+    else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, stores: [store] });
+  }
+  for (const g of groups) {
+    if (g.from && g.to && g.from !== g.to) {
+      const gap = Math.round((new Date(`${g.to}T12:00:00`) - new Date(`${g.from}T12:00:00`)) / 864e5);
+      g.days = `${promoDay(g.from)} ${gap === 1 ? "und" : "bis"} ${promoDay(g.to)}`;
+    } else g.days = g.to ? `bis ${promoDay(g.to)}` : "";
+  }
+  return groups;
+};
+
 const SORTS = {
   liter: { label: "Preis pro 20er-Kiste", fn: (a, b) => (a.price_per_liter ?? 1e9) - (b.price_per_liter ?? 1e9) },
   price: { label: "Preis", fn: (a, b) => (a.price ?? 1e9) - (b.price ?? 1e9) },
@@ -171,6 +194,9 @@ class BierAlarmPanel extends HTMLElement {
             ? `<div class="banner">BierAlarm ist noch nicht eingerichtet. Einstellungen → Geräte & Dienste → Integration hinzufügen → BierAlarm.</div>`
             : ""
         }
+        ${promoGroups(data?.promos || [], names)
+          .map((g) => `<div class="banner promo">🏷️ <b>${esc(g.stores.join(" & "))}: ${esc(g.title)}</b>${g.days ? ` · ${esc(g.days)}` : ""}${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`)
+          .join("")}
         ${errors
           .map(([k, v]) => `<div class="banner warn"><b>${esc(names[k] || k)}:</b> ${esc(v)}</div>`)
           .join("")}
@@ -256,6 +282,8 @@ const STYLE = `
     border-left:4px solid var(--primary-color); }
   .banner.warn { border-color:var(--warning-color,#ffa600); }
   .banner.err { border-color:var(--error-color,#db4437); }
+  .banner.promo { border-color:#e65100; background:rgba(230,81,0,.12); }
+  .banner.promo small { display:block; margin-top:2px; color:var(--secondary-text-color); }
   .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
   .stats div { background:var(--card-background-color); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:4px;
     box-shadow:var(--ha-card-box-shadow,none); border:1px solid var(--divider-color); }

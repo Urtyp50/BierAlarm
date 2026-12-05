@@ -151,6 +151,13 @@ class BierAlarmCard extends HTMLElement {
   .tile.att { box-shadow:inset 0 0 0 1px rgba(239,108,0,.5); }
   .tile.att b { color:#ef6c00; }
   .hide { display:none; }
+  .promo { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; margin-top:6px;
+           background:rgba(230,81,0,.14); box-shadow:inset 0 0 0 1px rgba(230,81,0,.55); cursor:pointer; }
+  .promo:first-child { margin-top:0; }
+  .promo ha-icon { --mdc-icon-size:26px; color:#e65100; flex:0 0 auto; }
+  .promo b { display:block; font-size:.92rem; font-weight:600; color:var(--primary-text-color); }
+  .promo b span { color:#e65100; }
+  .promo em { display:block; font-style:normal; font-size:.74rem; color:var(--secondary-text-color); }
   .map { position:relative; height:220px; border-radius:12px; overflow:hidden; background:var(--secondary-background-color);
          box-shadow:inset 0 0 0 1px var(--divider-color); }
   .mtiles img { position:absolute; max-width:none; user-select:none; pointer-events:none; }
@@ -208,6 +215,7 @@ class BierAlarmCard extends HTMLElement {
     <div class="ttl"><div class="nmh" id="hn"></div><div class="sb" id="hs"></div></div>
     <div class="pill idle" id="pill"><span class="dot"></span><span id="pt"></span></div>
   </div>
+  <div class="sec hide" id="secP"><div id="promos"></div></div>
   <div class="sec">
     <div class="big">
       <div class="end k" id="eK"><em>Billigste 20er-Kiste</em><b id="vK">–</b><small id="sK"></small></div>
@@ -275,7 +283,8 @@ class BierAlarmCard extends HTMLElement {
       q: $("q"), qx: $("qx"), stores: $("stores"), lA: $("lA"), rows: $("rows"), more: $("more"),
       lB: $("lB"), brands: $("brands"), tB: $("tB"), bB: $("bB"),
       map: $("map"), mt: $("mt"), mc: $("mc"), mcc: $("mcc"), mp: $("mp"), lU: $("lU"), addr: $("addr"),
-      rv: $("rv"), rm: $("rm"), rp: $("rp"), lv: $("lv"), lm: $("lm"), lp: $("lp"), ltx: $("ltx"), secD: $("secD"), tDi: $("tDi") };
+      rv: $("rv"), rm: $("rm"), rp: $("rp"), lv: $("lv"), lm: $("lm"), lp: $("lp"), ltx: $("ltx"), secD: $("secD"), tDi: $("tDi"),
+      secP: $("secP"), promos: $("promos") };
     $("ic").addEventListener("click", () => this._more(C.deals));
     try { this._open = localStorage.getItem("bieralarm-card-open") === "1"; } catch (e) { this._open = false; }
     const flip = () => {
@@ -321,6 +330,36 @@ class BierAlarmCard extends HTMLElement {
     q.addEventListener("keydown", (e) => { if (e.key === "Enter") { clearTimeout(this._qT); this._setFilter(q.value); } });
     this._el.qx.addEventListener("click", () => { q.value = ""; this._typing = ""; clearTimeout(this._qT); this._setFilter(""); this._render(); });
     this._built = true;
+  }
+
+  // 'bis zu 25 % auf Bier' for all beer at a store, shown once for BILLA and BILLA PLUS together
+  _renderPromos(promos) {
+    const E = this._el;
+    const groups = [];
+    promos.slice().sort((a, b) => String(a.store).localeCompare(String(b.store))).forEach((p) => {
+      const g = groups.find((x) => x.title === p.title && x.from === p.valid_from && x.to === p.valid_to);
+      if (g) { g.stores.push(p.store); g.note = g.note || p.note; }
+      else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, url: p.url, stores: [p.store] });
+    });
+    E.secP.classList.toggle("hide", !groups.length);
+    const sig = JSON.stringify(groups);
+    if (E.promos._sig === sig) return;
+    E.promos._sig = sig;
+    E.promos.innerHTML = groups.map((g) => {
+      const days = this._days(g.from, g.to);
+      return `<div class="promo"><ha-icon icon="mdi:sale"></ha-icon><div>
+        <b>${this._esc(g.stores.join(" & "))}: <span>${this._esc(g.title)}</span></b>
+        <em>${this._esc([days, g.note].filter(Boolean).join(" · "))}</em></div></div>`;
+    }).join("");
+  }
+  _days(from, to) {
+    const wd = ["So.", "Mo.", "Di.", "Mi.", "Do.", "Fr.", "Sa."];
+    const day = (s) => { const d = new Date(s + "T12:00:00"); return isNaN(d) ? "" : wd[d.getDay()] + " " + d.getDate() + "." + (d.getMonth() + 1) + "."; };
+    if (!from && !to) return "";
+    if (!from || !to) return "bis " + day(to || from);
+    if (from === to) return "nur " + day(from);
+    const gap = Math.round((new Date(to + "T12:00:00") - new Date(from + "T12:00:00")) / 864e5);
+    return day(from) + (gap === 1 ? " und " : " bis ") + day(to);
   }
 
   _renderRadius(a) {
@@ -468,6 +507,7 @@ class BierAlarmCard extends HTMLElement {
     E.vM.textContent = shops.length ? String(shops.length) : "–";
     E.sM.textContent = so ? so.state + " Aktionen" + (away.length ? " · " + away.join(", ") + " zu weit" : "") : "";
 
+    this._renderPromos(a.promos || []);
     this._renderRadius(a);
 
     // filters

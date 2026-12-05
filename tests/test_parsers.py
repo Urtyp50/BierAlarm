@@ -207,7 +207,11 @@ def test_billa_pdf_layout():
     otta = deals[("Ottakringer Helles", 0.69)]
     assert (otta.regular_price, otta.volume_l, otta.condition) == (1.39, 0.5, "6+6 Bei 12 dosen je")
     assert deals[("Stiegl Goldbräu", 0.86)].condition.startswith("8+4")
-    assert all(d.valid_from == "2026-11-19" and d.valid_to == "2026-11-25" for d in deals.values())
+    # 'AM FR., 20.11. & SA., 21.11. WIRD'S NOCH BILLA' pages: those offers only on these two days
+    weekend = {("Wieselburger Gold", 0.69), ("Schwechater Bier", 0.59)}
+    for key, d in deals.items():
+        expected = ("2026-11-20", "2026-11-21") if key in weekend else ("2026-11-19", "2026-11-25")
+        assert (d.valid_from, d.valid_to) == expected, key
     plus = {d.title for d in pdf_layout.parse((FIXTURES / "billa_plus_kw47_bier.pdf").read_bytes(), "billa_plus", "x", 2026)}
     assert {"Pilsner Urquell", "Heineken Lager od. 0.0 %"} <= plus
     assert not any("Riese" in t or "brot" in t for t in plus)
@@ -257,3 +261,38 @@ def test_hofer_catalog():
     assert len(deals) == 5
     html = '<a href="https://view.publitas.com/1/2/pdfs/abc.pdf?response-content-disposition=attachment">'
     assert hofer.find_pdf(html).endswith("abc.pdf?response-content-disposition=attachment")
+
+
+def test_billa_beer_discount_and_weekend_prices():
+    """KW 49: 'bis zu 25 % auf Bier' on Friday and Saturday, tiles with a 'DO, MO – MI' and a 'FR & SA' price."""
+    from custom_components.bieralarm.models import group_promos, promo_days
+
+    deals, promos = pdf_layout.parse_all((FIXTURES / "billa_kw49_bier_rabatt.pdf").read_bytes(), "billa", "x", 2026)
+    assert len(promos) == 1
+    promo = promos[0]
+    assert (promo.title, promo.valid_from, promo.valid_to) == ("bis zu 25 % auf Bier", "2026-12-04", "2026-12-05")
+    assert promo.note.startswith("Ausgenommen: Pfand")
+    assert promo_days(promo.valid_from, promo.valid_to) == "Fr. 4.12. und Sa. 5.12."
+    by = {(d.title, d.price): d for d in deals}
+    # Stiegl crate: 13,80 on Friday/Saturday, 18,40 on the other days of the leaflet week
+    assert by[("Stiegl Goldbräu od. Hell", 13.8)].valid_to == "2026-12-05"
+    assert by[("Stiegl Goldbräu od. Hell", 13.8)].condition.startswith("Fr & Sa")
+    weekdays = by[("Stiegl Goldbräu od. Hell", 18.4)]
+    assert (weekdays.valid_from, weekdays.valid_to) == ("2026-12-03", "2026-12-09")
+    assert weekdays.condition.startswith("Do, Mo – Mi")
+    assert not any("Knorr" in d.title for d in deals)
+    assert all(d.condition is None or d.condition.count("dosen je") <= 1 for d in deals)
+    # BILLA and BILLA PLUS print the same discount: one group, the footnote shared
+    from custom_components.bieralarm.models import Promo
+
+    plus = Promo("billa_plus", 25, valid_from="2026-12-04", valid_to="2026-12-05")
+    groups = group_promos([plus, promo])
+    assert len(groups) == 1 and [p.store for p in groups[0]] == ["billa", "billa_plus"] and plus.note == promo.note
+
+
+def test_wine_discount_is_not_beer():
+    """'25 % auf Wein, Schaumwein & Spirituosen' (BILLA PLUS cover) is no beer discount."""
+    from custom_components.bieralarm.sources.pdf_layout import _Frag, _page_promos
+
+    frags = [_Frag(139, 509, 200.9, "25"), _Frag(118, 466, 29.7, "WEIN,"), _Frag(54, 436, 29.7, "SCHAUMWEIN")]
+    assert _page_promos(frags, "billa_plus", "x") == []

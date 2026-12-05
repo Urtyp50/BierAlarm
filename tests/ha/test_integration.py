@@ -123,6 +123,39 @@ async def test_hofer_catalog(hass: HomeAssistant, aioclient_mock) -> None:
         assert aioclient_mock.call_count == calls
 
 
+async def test_beer_discount_sensor_and_notification(hass: HomeAssistant, aioclient_mock) -> None:
+    """'bis zu 25 % auf Bier' at BILLA: sensor attribute and one notification for it."""
+    from custom_components.bieralarm.sources import billa
+
+    assert await async_setup_component(hass, "persistent_notification", {})
+    pdf_url = "https://assets-eu-01.kc-usercontent.com/x/BILLA_FB_KW49_2026_Wien.pdf"
+    aioclient_mock.get(billa.URL, text=f'<a href="{pdf_url}">Flugblatt</a>')
+    aioclient_mock.get(pdf_url, content=(FIXTURES / "billa_kw49_bier_rabatt.pdf").read_bytes())
+    events = []
+    hass.bus.async_listen("bieralarm_new_promo", events.append)
+    options = {**OPTIONS, "stores": ["billa"], "favorite_brands": "Zipfer Urtyp"}
+    entry = MockConfigEntry(domain=DOMAIN, title="BierAlarm", data={}, options=options)
+    entry.add_to_hass(hass)
+    with patch("custom_components.bieralarm.coordinator._today", return_value="2026-12-05"):
+        assert await hass.config_entries.async_setup(entry.entry_id)
+        await hass.async_block_till_done()
+    data = entry.runtime_data.data
+    assert [p.title for p in data.promos] == ["bis zu 25 % auf Bier"]
+    state = next(s for s in hass.states.async_all("sensor") if s.attributes.get("promos"))
+    promo = state.attributes["promos"][0]
+    assert (promo["store"], promo["valid_to"]) == ("BILLA", "2026-12-05")
+    assert len(events) == 1
+    notes = hass.states.async_all("persistent_notification") or []
+    from homeassistant.components import persistent_notification
+
+    messages = [n["message"] for n in persistent_notification._async_get_or_create_notifications(hass).values()]
+    assert any("BILLA: bis zu 25 % auf Bier, Fr. 4.12. und Sa. 5.12." in m for m in messages), messages
+    # on Sunday the discount is over
+    with patch("custom_components.bieralarm.coordinator._today", return_value="2026-12-06"):
+        await entry.runtime_data.async_refresh()
+    assert entry.runtime_data.data.promos == []
+
+
 @pytest.fixture(autouse=True)
 def _fixture_week():
     # Fixtures are from KW 47/2026 and expired deals are dropped, so pin "today".

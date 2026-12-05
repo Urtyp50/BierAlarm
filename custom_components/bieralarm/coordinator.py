@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import json
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import date, datetime
 import logging
 from typing import Any
 
@@ -36,6 +36,7 @@ from .const import (
     DEFAULT_STORES,
     DOMAIN,
     EVENT_NEW_DEAL,
+    EVENT_NEW_PROMO,
     NEARBY_MAX_AGE,
     REQUEST_TIMEOUT,
     STORAGE_KEY,
@@ -49,7 +50,7 @@ from .const import (
     UPDATE_INTERVAL,
     USER_AGENT,
 )
-from .models import Deal, matches_brand
+from .models import Deal, Promo, group_promos, matches_brand, promo_days
 from .sources import billa, hofer, interspar, leaflet, lidl, mpreis, nearby, pdf_layout, penny
 
 _LOGGER = logging.getLogger(__name__)
@@ -71,6 +72,8 @@ class BierData:
     nearby: dict[str, list[dict]] | None = None
     out_of_range: list[str] = field(default_factory=list)
     home_address: str | None = None
+    # discounts on all beer, e.g. 'bis zu 25 % auf Bier' on Friday and Saturday
+    promos: list[Promo] = field(default_factory=list)
 
 
 class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
@@ -176,6 +179,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
     async def _async_update_data(self) -> BierData:
         data = BierData()
+        self._promos: dict[str, list[Promo]] = {}  # per leaflet URL, filled while the PDFs are read
         if self.radius_km:
             try:
                 data.nearby = await self._nearby()
@@ -211,8 +215,10 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
                 if self.data:
                     owned = _JOB_STORES.get(name, {name})
                     data.deals.extend(d for d in self.data.deals if d.store in owned)
+                    data.promos.extend(p for p in self.data.promos if p.store in owned)
             else:
                 data.deals.extend(result)
+        data.promos.extend(p for promos in self._promos.values() for p in promos)
         # BILLA and BILLA PLUS come from one job: drop the one that is out of range.
         data.deals = [d for d in data.deals if d.store not in data.out_of_range]
 
@@ -221,6 +227,8 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
         today = _today()
         data.deals = [d for d in data.deals if not d.valid_to or d.valid_to >= today]
+        promos = {p.id: p for p in data.promos if p.store not in data.out_of_range and (not p.valid_to or p.valid_to >= today)}
+        data.promos = sorted(promos.values(), key=lambda p: (p.valid_from or "", p.store))
         data.deals.sort(key=lambda d: (d.price_per_liter is None, d.price_per_liter or 0, d.price or 0))
         data.updated = dt_util.utcnow()
         data.matches = [d.id for d in data.deals if self.is_match(d)]
@@ -440,10 +448,12 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
         """
         cached = self._cache["leaflets"].get(url)
         if cached is not None and cached.get("parser") in (pdf_layout.VERSION, "ai"):
+            self._promos[url] = [Promo(**p) for p in cached.get("promos", [])]
             return [Deal(**d) for d in cached["deals"]]
         pdf = await download(url) if download else await self._get(url, binary=True)
         year = dt_util.now().year
-        deals = await self.hass.async_add_executor_job(pdf_layout.parse, pdf, store, url, year)
+        deals, promos = await self.hass.async_add_executor_job(pdf_layout.parse_all, pdf, store, url, year)
+        self._promos[url] = promos
         parser = pdf_layout.VERSION
         ai_entity = self.opts.get(CONF_AI_TASK_ENTITY)
         if not deals and ai_entity:
@@ -466,6 +476,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             "fetched": dt_util.utcnow().isoformat(),
             "parser": parser,
             "deals": [_deal_fields(d) for d in deals],
+            "promos": [_promo_fields(p) for p in promos],
         }
         return deals
 
@@ -473,17 +484,29 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
     async def _announce(self, data: BierData) -> None:
         notified: list[str] = self._cache["notified"]
         new = [d for d in data.deals if d.id in data.matches and d.id not in notified]
-        if not new:
+        # A discount on all beer concerns everybody who set an alarm (a favourite beer or a price limit).
+        alarms_on = bool(self.favorite_brands or self.max_price_per_liter)
+        new_promos = [p for p in data.promos if p.id not in notified] if alarms_on else []
+        if not new and not new_promos:
             return
         for deal in new:
             self.hass.bus.async_fire(EVENT_NEW_DEAL, deal.as_dict())
+        for promo in new_promos:
+            self.hass.bus.async_fire(EVENT_NEW_PROMO, {**promo.as_dict(), "store": STORE_NAMES.get(promo.store, promo.store)})
         notified.extend(d.id for d in new)
+        notified.extend(p.id for p in new_promos)
 
-        lines = [_line(d, self.is_favorite(d)) for d in new[:10]]
+        lines = [promo_line(group) for group in group_promos(new_promos)]
+        lines += [_line(d, self.is_favorite(d)) for d in new[:10]]
         if len(new) > 10:
             lines.append(f"… und {len(new) - 10} weitere")
         message = "\n".join(lines)
-        title = f"🍺 BierAlarm: {len(new)} neue Bieraktion{'en' if len(new) > 1 else ''}"
+        if new_promos and not new:
+            title = "🍺 BierAlarm: Rabatt auf Bier"
+        else:
+            title = f"🍺 BierAlarm: {len(new)} neue Bieraktion{'en' if len(new) > 1 else ''}"
+            if new_promos:
+                title += " und Rabatt auf Bier"
         notify_entity = self.opts.get(CONF_NOTIFY_ENTITY)
         try:
             if notify_entity:
@@ -516,6 +539,21 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
 def _today() -> str:
     return dt_util.now().date().isoformat()
+
+
+def _promo_fields(promo: Promo) -> dict:
+    data = promo.as_dict()
+    data.pop("id", None)
+    data.pop("title", None)
+    return data
+
+
+def promo_line(group: list[Promo]) -> str:
+    first = group[0]
+    stores = " & ".join(STORE_NAMES.get(p.store, p.store) for p in group)
+    days = promo_days(first.valid_from, first.valid_to)
+    note = f" ({first.note})" if first.note else ""
+    return f"🏷️ {stores}: {first.title}{f', {days}' if days else ''}{note}"
 
 
 def _deal_fields(deal: Deal) -> dict:
