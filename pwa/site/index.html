@@ -39,6 +39,16 @@
   ha-icon i { font-size:var(--mdc-icon-size,24px); line-height:1; }
   footer { max-width:520px; margin:12px auto 24px; padding:0 16px; font-size:.72rem; color:var(--secondary-text-color); line-height:1.5; }
   footer a { color:inherit; }
+  /* pull to refresh: the browser's own gesture would reload the whole page */
+  html, body { overscroll-behavior-y:contain; }
+  #ptr { position:fixed; left:50%; top:calc(8px + env(safe-area-inset-top)); z-index:10; width:40px; height:40px;
+         display:flex; align-items:center; justify-content:center; border-radius:50%; opacity:0; pointer-events:none;
+         transform:translate(-50%, -48px); background:var(--card-background-color); color:var(--secondary-text-color);
+         border:1px solid var(--divider-color); box-shadow:0 2px 8px rgba(0,0,0,.25); }
+  #ptr i { font-size:24px; line-height:1; }
+  #ptr.ready, #ptr.spin { color:#e65100; }
+  #ptr.spin i { animation:ptr-spin .8s linear infinite; }
+  @keyframes ptr-spin { to { transform:rotate(360deg); } }
 </style>
 <script>
   // Small stand-ins for the Home Assistant elements the card uses
@@ -63,6 +73,7 @@
 <script src="bieralarm-card.js"></script>
 </head>
 <body>
+  <div id="ptr" aria-hidden="true"><i class="mdi mdi-refresh"></i></div>
   <div class="bar">
     <select id="region" aria-label="Region"></select>
     <button id="loc" type="button">📍 Standort</button>

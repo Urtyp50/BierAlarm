@@ -56,6 +56,7 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 
 - dieselbe Karte wie in Home Assistant: Bestpreise, Rabatt-Banner, Umkreis-Karte, Suche, Markt-Filter, Sorten und Preis-Alarm
 - beim ersten Öffnen kommt die Region aus dem Standort des Handys (oben links mit 📍); eine von Hand gewählte Region bleibt, 📍 schaltet zurück auf den Standort. Ohne Standort gilt Wien.
+- oben herunterziehen lädt die Aktionen neu
 - deine Sorten, dein Umkreis und dein Standort bleiben im Browser; für Karte und Filialen geht nur eine gerundete Position an OpenStreetMap
 - die Aktionen liest GitHub Actions dreimal täglich (`pwa/build_data.py`, `.github/workflows/pwa.yml`)
 - Benachrichtigung beim Öffnen, wenn es neue Treffer gibt (wo der Browser das erlaubt; auf dem iPhone ab iOS 16.4 nur als Home-Bildschirm-App)
@@ -97,7 +98,7 @@ Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` ba
 
 ## Versionen
 
-Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.0**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.1**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 

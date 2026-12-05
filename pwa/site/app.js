@@ -320,5 +320,54 @@ function listen() {
   document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState === "visible") { await loadData(); render(); locate(); }
   });
+  pullToRefresh();
+}
+
+// pull down at the top of the page to load the deals again
+async function refresh() {
+  status("");
+  try { await loadRegions(); } catch (e) { /* offline: keep the list we have */ }
+  await loadData();
+  render();
+  await loadNearby();
+  render();
+}
+function pullToRefresh() {
+  const ind = $("ptr");
+  const GO = 64, MAX = 96;   // pixels (after damping) needed to refresh / furthest the circle moves
+  let y0 = null, pull = 0, busy = false;
+  const move = (px, animate) => {
+    ind.style.transition = animate ? "transform .2s, opacity .2s" : "none";
+    ind.style.transform = `translate(-50%, ${px - 48}px)`;
+    ind.style.opacity = String(Math.min(1, px / GO));
+    ind.firstElementChild.style.transform = busy ? "" : `rotate(${px * 4}deg)`;
+  };
+  const reset = () => { y0 = null; ind.classList.remove("ready"); move(0, true); };
+  window.addEventListener("touchstart", (e) => {
+    if (busy || window.scrollY > 0 || e.touches.length !== 1) return;
+    y0 = e.touches[0].clientY;
+    pull = 0;
+  }, { passive: true });
+  window.addEventListener("touchmove", (e) => {
+    if (y0 === null) return;
+    if (window.scrollY > 0) return reset();   // the page scrolls: no refresh
+    pull = Math.min(MAX, Math.max(0, e.touches[0].clientY - y0) * 0.5);
+    ind.classList.toggle("ready", pull >= GO);
+    move(pull, false);
+  }, { passive: true });
+  window.addEventListener("touchcancel", reset);
+  window.addEventListener("touchend", async () => {
+    if (y0 === null) return;
+    y0 = null;
+    if (pull < GO) return reset();
+    busy = true;
+    ind.classList.add("spin");
+    move(GO, true);
+    try { await refresh(); } finally {
+      busy = false;
+      ind.classList.remove("spin", "ready");
+      move(0, true);
+    }
+  });
 }
 start();
