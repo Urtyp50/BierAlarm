@@ -12,8 +12,20 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      # HACS installs this file (hacs.json: zip_release) and shows its download count.
+      # manifest.json has to be at the top of the zip, not in a folder.
+      - name: Integration als ZIP packen
+        run: |
+          grep -q "\"version\": \"${GITHUB_REF_NAME#v}\"" custom_components/bieralarm/manifest.json \
+            || { echo "Tag ${GITHUB_REF_NAME} passt nicht zur Version in manifest.json"; exit 1; }
+          cd custom_components/bieralarm
+          zip -r -X ../../bieralarm.zip . -x "*__pycache__*"
+          cd ../..
+          unzip -l bieralarm.zip | grep -q " manifest.json$"
       - uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
         with:
           name: BierAlarm ${{ github.ref_name }}
           make_latest: true
+          files: bieralarm.zip
+          fail_on_unmatched_files: true
           body: Integration für Home Assistant. Installieren oder aktualisieren über HACS bzw. den Marketplace.
