@@ -156,6 +156,22 @@ async def test_beer_discount_sensor_and_notification(hass: HomeAssistant, aiocli
     assert entry.runtime_data.data.promos == []
 
 
+async def test_shop_page_discount_banner(hass: HomeAssistant, aioclient_mock) -> None:
+    """A '25 % auf alle Biere' teaser on the PENNY page becomes a discount for the banner."""
+    page = (FIXTURES / "penny_bier.html").read_text(encoding="utf-8")
+    page = '<div class="teaser">Nur Fr., 11.12. und Sa., 12.12.: 25 % auf alle Biere!</div>' + page
+    aioclient_mock.get(penny.URL, text=page)
+    options = {**OPTIONS, "stores": ["penny"], "favorite_brands": "Zipfer Urtyp"}
+    entry = MockConfigEntry(domain=DOMAIN, title="BierAlarm", data={}, options=options)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+    promos = entry.runtime_data.data.promos
+    assert [(p.store, p.title, p.valid_from, p.valid_to) for p in promos] == [
+        ("penny", "bis zu 25 % auf Bier", "2026-12-11", "2026-12-12")
+    ]
+
+
 @pytest.fixture(autouse=True)
 def _fixture_week():
     # Fixtures are from KW 47/2026 and expired deals are dropped, so pin "today".

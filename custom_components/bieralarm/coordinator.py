@@ -52,14 +52,14 @@ from .const import (
     USER_AGENT,
 )
 from .models import Deal, Promo, group_promos, matches_brand, promo_days
-from .sources import billa, hofer, interspar, leaflet, lidl, mpreis, nearby, pdf_layout, penny
+from .sources import billa, hofer, interspar, leaflet, lidl, mpreis, nearby, pdf_layout, penny, promos as text_promos
 
 _LOGGER = logging.getLogger(__name__)
 
 STORE_CUSTOM = "custom"
 _JOB_STORES = {"billa": AI_STORES}
-# HOFER's catalog PDF is about 45 MB; anything far bigger is not a leaflet.
-MAX_PDF_BYTES = 120_000_000
+# HOFER's and INTERSPAR's Christmas catalogs reach 140-185 MB (Dec 2026); far bigger is no leaflet.
+MAX_PDF_BYTES = 300_000_000
 MAX_PAGE_BYTES = 15_000_000
 
 
@@ -306,7 +306,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
     async def _get(self, url: str, *, binary: bool = False) -> str | bytes:
         """Download a page or PDF, with a size limit and no https -> http downgrade on redirects."""
-        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT * (8 if binary else 1))
+        timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT * (16 if binary else 1))
         headers = {
             "User-Agent": USER_AGENT,
             "Accept": "text/html,application/xhtml+xml,application/xml;q=0.9,*/*;q=0.8",
@@ -314,19 +314,19 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
         }
         async with self._session.get(url, headers=headers, timeout=timeout) as resp:
             if resp.status == 403:
-                raise UpdateFailed(f"{url}: Zugriff verweigert (403)")
+                raise UpdateFailed(f"{_where(url)}: Zugriff verweigert (403)")
             resp.raise_for_status()
             if url.startswith("https://") and resp.url.scheme != "https":
-                raise UpdateFailed(f"{url}: Weiterleitung auf unverschlüsselte Adresse abgelehnt")
+                raise UpdateFailed(f"{_where(url)}: Weiterleitung auf unverschlüsselte Adresse abgelehnt")
             limit = MAX_PDF_BYTES if binary else MAX_PAGE_BYTES
             length = getattr(resp, "content_length", None) or 0
             if length > limit:
-                raise UpdateFailed(f"{url}: Datei zu groß ({length} Bytes)")
+                raise UpdateFailed(f"{_where(url)}: Datei zu groß ({length} Bytes)")
             body = bytearray()
             async for chunk in resp.content.iter_chunked(1 << 16):
                 body.extend(chunk)
                 if len(body) > limit:
-                    raise UpdateFailed(f"{url}: Datei zu groß (über {limit // 1_000_000} MB)")
+                    raise UpdateFailed(f"{_where(url)}: Datei zu groß (über {limit // 1_000_000} MB)")
             if binary:
                 return bytes(body)
             try:
@@ -335,15 +335,25 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
                 encoding = getattr(resp, "charset", None) or "utf-8"
             return body.decode(encoding, errors="replace")
 
+    def _page_promos(self, page: str, store: str, url: str) -> None:
+        """'25 % auf alle Biere' on a shop page (PENNY, Lidl, MPREIS)."""
+        self._promos[url] = text_promos.find(text_promos.html_text(page), store, url, dt_util.now().year)
+
     async def _fetch_penny(self) -> list[Deal]:
-        return penny.parse(await self._get(penny.URL))
+        page = await self._get(penny.URL)
+        self._page_promos(page, STORE_PENNY, penny.URL)
+        return penny.parse(page)
 
     async def _fetch_lidl(self) -> list[Deal]:
         region = str(self.opts.get(CONF_LIDL_REGION, DEFAULT_LIDL_REGION))
-        return lidl.parse(await self._get(lidl.URL), region)
+        page = await self._get(lidl.URL)
+        self._page_promos(page, STORE_LIDL, lidl.URL)
+        return lidl.parse(page, region)
 
     async def _fetch_mpreis(self) -> list[Deal]:
-        return mpreis.parse(await self._get(mpreis.URL))
+        page = await self._get(mpreis.URL)
+        self._page_promos(page, STORE_MPREIS, mpreis.URL)
+        return mpreis.parse(page)
 
     async def _fetch_billa(self) -> list[Deal]:
         region = self.opts.get(CONF_BILLA_REGION, DEFAULT_BILLA_REGION)
@@ -398,6 +408,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             if cached is not None and cached.get("parser") == hofer.VERSION:
                 found = True
                 read = [Deal(**d) for d in cached["deals"]]
+                self._promos[flipbook] = [Promo(**p) for p in cached.get("promos", [])]
             else:
                 try:
                     html = await self._get(flipbook)
@@ -406,11 +417,14 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
                         continue  # not online yet
                     raise
                 found = True
+                self._hofer_promos = []
                 read = await self._read_hofer(flipbook, html)
+                self._promos[flipbook] = self._hofer_promos
                 self._cache["leaflets"][flipbook] = {
                     "fetched": dt_util.utcnow().isoformat(),
                     "parser": hofer.VERSION,
                     "deals": [_deal_fields(d) for d in read],
+                    "promos": [_promo_fields(p) for p in self._hofer_promos],
                 }
             for deal in read:
                 deals.setdefault(deal.id, deal)
@@ -419,15 +433,20 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
         return list(deals.values())
 
     async def _read_hofer(self, flipbook: str, html: str) -> list[Deal]:
-        pages = hofer.beer_pages(json.loads(await self._get(f"{flipbook}spreads.json")))
+        spreads = json.loads(await self._get(f"{flipbook}spreads.json"))
+        year = dt_util.now().year
+        self._hofer_promos = hofer.text_discounts(spreads, flipbook, year)
+        pages = hofer.beer_pages(spreads)
         if not pages:
-            return []  # no beer this week: the PDF (about 45 MB) is not downloaded
+            return []  # no beer this week: the PDF is not downloaded
         pdf_url = hofer.find_pdf(html)
         if not pdf_url:
             raise UpdateFailed("HOFER: PDF-Link im Katalog nicht gefunden")
         pdf = await self._get(pdf_url, binary=True)
-        year = dt_util.now().year
-        return await self.hass.async_add_executor_job(hofer.parse, pdf, flipbook, year, pages)
+        deals, promos = await self.hass.async_add_executor_job(hofer.parse_all, pdf, flipbook, year, pages)
+        known = {p.id for p in self._hofer_promos}
+        self._hofer_promos += [p for p in promos if p.id not in known]
+        return deals
 
     def _extra_leaflets(self) -> list[str]:
         raw = self.opts.get(CONF_EXTRA_LEAFLETS) or ""
@@ -547,6 +566,14 @@ def _promo_fields(promo: Promo) -> dict:
     data.pop("id", None)
     data.pop("title", None)
     return data
+
+
+def _where(url: str) -> str:
+    """Host and file name for error messages: download links can carry access tokens."""
+    from urllib.parse import urlsplit  # noqa: PLC0415
+
+    parts = urlsplit(url)
+    return f"{parts.netloc}/…/{parts.path.rsplit('/', 1)[-1]}" if parts.path.count("/") > 1 else f"{parts.netloc}{parts.path}"
 
 
 _MARKUP = re.compile(r"[\[\]()<>*_`#|!~\\]")

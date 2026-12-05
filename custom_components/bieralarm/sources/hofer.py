@@ -15,10 +15,11 @@ from datetime import date, timedelta
 import io
 import re
 
-from ..models import Deal, looks_like_beer, parse_alcohol, parse_volume
-from .pdf_layout import VERSION as LAYOUT_VERSION, _Frag, _fragments
+from ..models import Deal, Promo, looks_like_beer, parse_alcohol, parse_volume
+from . import promos as text_promos
+from .pdf_layout import VERSION as LAYOUT_VERSION, _Frag, _fragments, _page_promos, page_text
 
-VERSION = f"hofer-2/{LAYOUT_VERSION}"
+VERSION = f"hofer-3/{LAYOUT_VERSION}"
 BASE = "https://katalog.hofer.at"
 
 _PDF = re.compile(r'https://view\.publitas\.com/[^"\'\s<>]+?/pdfs/[^"\'\s<>]+?\.pdf[^"\'\s<>]*')
@@ -62,24 +63,46 @@ def beer_pages(spreads: list) -> list[int]:
     for spread in spreads or []:
         for page in spread.get("pages", []):
             text = page.get("text") or ""
-            if re.search(r"bier|märzen|pils|radler|lager|zwickl|weizen|gösser|zipfer|stiegl|ottakringer|egger|puntigamer|kaiser|wieselburger|schwechater|hirter|trumer|heineken", text, re.I):
+            if re.search(r"bier|märzen|pils|radler|lager|zwickl|weizen|gösser|zipfer|stiegl|ottakringer|egger|puntigamer|kaiser|wieselburger|schwechater|hirter|trumer|heineken|getränke", text, re.I):
                 pages.append(int(page.get("number", 0)) - 1)
     return sorted({p for p in pages if p >= 0})
 
 
 def parse(pdf_bytes: bytes, url: str, year: int, pages: list[int] | None = None) -> list[Deal]:
+    return parse_all(pdf_bytes, url, year, pages)[0]
+
+
+def parse_all(pdf_bytes: bytes, url: str, year: int, pages: list[int] | None = None) -> tuple[list[Deal], list[Promo]]:
+    """Beer offers and discounts on all beer of the catalog pages."""
     from pypdf import PdfReader  # noqa: PLC0415 - heavy import, only when needed
 
     reader = PdfReader(io.BytesIO(pdf_bytes))
     wanted = pages if pages is not None else range(len(reader.pages))
     deals: dict[str, Deal] = {}
+    promos: dict[str, Promo] = {}
     for index in wanted:
         if 0 <= index < len(reader.pages):
-            for deal in _page_deals(_fragments(reader.pages[index]), url, year):
+            frags = _fragments(reader.pages[index])
+            for deal in _page_deals(frags, url, year):
                 old = deals.get(deal.id)
                 if old is None or _detail(deal) > _detail(old):  # the cover repeats offers in short
                     deals[deal.id] = deal
-    return list(deals.values())
+            start, end = _validity(frags, year)
+            for promo in _page_promos(frags, "hofer", url) + text_promos.find(page_text(frags), "hofer", url, year, start, end):
+                promo.valid_from = promo.valid_from or start
+                promo.valid_to = promo.valid_to or end
+                promos.setdefault(promo.id, promo)
+    return list(deals.values()), list(promos.values())
+
+
+def text_discounts(spreads: list, url: str, year: int) -> list[Promo]:
+    """Discounts on all beer from the catalog's page texts (spreads.json), no PDF needed."""
+    found: dict[str, Promo] = {}
+    for spread in spreads or []:
+        for page in spread.get("pages", []):
+            for promo in text_promos.find(page.get("text") or "", "hofer", url, year):
+                found.setdefault(promo.id, promo)
+    return list(found.values())
 
 
 def _detail(deal: Deal) -> int:

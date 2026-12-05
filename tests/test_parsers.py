@@ -307,3 +307,45 @@ def test_notification_text_has_no_markup():
     line = promo_line([Promo("billa", 25, valid_from="2026-12-04", valid_to="2026-12-05", note=bad)])
     assert "](" not in line and "<" not in line and "![" not in line
     assert len(plain("x" * 500)) == 200
+
+
+def test_error_messages_hide_download_tokens():
+    from custom_components.bieralarm.coordinator import _where
+
+    url = "https://cdn.ipaper.io/iPaper/Papers/abc/Download.pdf?x=1&token=HS256-secret&expires=1"
+    assert _where(url) == "cdn.ipaper.io/…/Download.pdf"
+
+
+@pytest.mark.parametrize(
+    ("text", "expected"),
+    [
+        ("Nur am Samstag: 25 % auf alle Biere!", ("bis zu 25 % auf Bier", None, None)),
+        ("-20% auf Bier von Fr., 11.12. bis Sa., 12.12.", ("bis zu 20 % auf Bier", "2026-12-11", "2026-12-12")),
+        ("Bis zu 30 % Rabatt auf das gesamte Biersortiment, gültig bis 9.12.", ("bis zu 30 % auf Bier", None, "2026-12-09")),
+        ("15% auf alle Getränke 4.12. – 5.12.", ("bis zu 15 % auf Getränke", "2026-12-04", "2026-12-05")),
+        ("<div class=\"teaser\">Alle Biere: -25 %</div>", ("bis zu 25 % auf Bier", None, None)),
+        ("25&nbsp;% auf österreichisches Bier", ("bis zu 25 % auf Bier", None, None)),
+    ],
+)
+def test_text_discounts_found(text, expected):
+    from custom_components.bieralarm.sources import promos
+
+    found = promos.find(promos.html_text(text), "penny", "x", 2026)
+    assert [(p.title, p.valid_from, p.valid_to) for p in found] == [expected]
+
+
+@pytest.mark.parametrize(
+    "text",
+    [
+        "-25 % Gösser Märzen 0,5 l",  # one product
+        "25 % auf Wein, Schaumwein & Spirituosen",
+        "20 % auf alles außer Bier",
+        "Bier 0,5 l 1,29 € statt 1,49 €",
+        "100 % österreichisches Bier",
+        "-2 % auf Bier",  # too small to be a real discount on everything
+    ],
+)
+def test_text_discounts_not_found(text):
+    from custom_components.bieralarm.sources import promos
+
+    assert promos.find(promos.html_text(text), "penny", "x", 2026) == []

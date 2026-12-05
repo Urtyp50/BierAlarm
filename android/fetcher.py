@@ -30,6 +30,7 @@ from bieralarm.const import (
 )
 from bieralarm.models import Deal, Promo, group_promos, matches_brand, promo_days
 from bieralarm.sources import billa, hofer, interspar, lidl, mpreis, nearby, pdf_layout, penny
+from bieralarm.sources import promos as text_promos
 
 TIMEOUT = 30
 try:  # Android's Python has no system CA store: use certifi's
@@ -56,8 +57,8 @@ GEOCODE_URL = "https://nominatim.openstreetmap.org/search"
 TILE_URL = "https://tile.openstreetmap.org/{z}/{x}/{y}.png"
 
 
-# Same limits as the integration: HOFER's PDF is about 45 MB, anything far bigger is not a leaflet.
-MAX_PDF_BYTES = 120_000_000
+# HOFER's and INTERSPAR's Christmas catalogs reach 140-185 MB (Dec 2026); far bigger is no leaflet.
+MAX_PDF_BYTES = 300_000_000
 MAX_PAGE_BYTES = 15_000_000
 
 
@@ -97,7 +98,7 @@ def get(
     """Download a page or file, with a size limit and no https -> http downgrade on redirects."""
     req = _request(url, data=data, agent=agent)
     limit = MAX_PDF_BYTES if binary else MAX_PAGE_BYTES
-    with _OPENER.open(req, timeout=timeout or TIMEOUT * (8 if binary else 1)) as resp:
+    with _OPENER.open(req, timeout=timeout or TIMEOUT * (16 if binary else 1)) as resp:
         if int(resp.headers.get("Content-Length") or 0) > limit:
             raise RuntimeError(f"Datei zu groß ({resp.headers.get('Content-Length')} Bytes)")
         body = resp.read(limit + 1)
@@ -315,11 +316,11 @@ class Fetcher:
             stores = [s for s in stores if s not in self.out_of_range]
         jobs = {}
         if STORE_PENNY in stores:
-            jobs[STORE_PENNY] = lambda: penny.parse(get(penny.URL))
+            jobs[STORE_PENNY] = lambda: penny.parse(self._shop_page(penny.URL, STORE_PENNY))
         if STORE_LIDL in stores:
-            jobs[STORE_LIDL] = lambda: lidl.parse(get(lidl.URL), str(self.settings.get("lidl_region", "1")))
+            jobs[STORE_LIDL] = lambda: lidl.parse(self._shop_page(lidl.URL, STORE_LIDL), str(self.settings.get("lidl_region", "1")))
         if STORE_MPREIS in stores:
-            jobs[STORE_MPREIS] = lambda: mpreis.parse(get(mpreis.URL))
+            jobs[STORE_MPREIS] = lambda: mpreis.parse(self._shop_page(mpreis.URL, STORE_MPREIS))
         if STORE_BILLA in stores or STORE_BILLA_PLUS in stores:
             jobs["billa"] = lambda: self._billa(stores)
         if STORE_INTERSPAR in stores:
@@ -397,6 +398,12 @@ class Fetcher:
             return self._pdf(flipbook, STORE_INTERSPAR, lambda flipbook=flipbook: _interspar_pdf(flipbook))
         raise RuntimeError("kein Flugblatt auf flugblatt.interspar.at gefunden")
 
+    def _shop_page(self, url: str, store: str) -> str:
+        """A shop page; '25 % auf alle Biere' on it becomes a banner."""
+        page = get(url)
+        self._found_promos[url] = text_promos.find(text_promos.html_text(page), store, url, date.today().year)
+        return page
+
     def _hofer(self) -> list[Deal]:
         deals: dict[str, Deal] = {}
         found = False
@@ -405,6 +412,7 @@ class Fetcher:
             if cached and cached.get("parser") == hofer.VERSION:
                 found = True
                 read = [Deal(**d) for d in cached["deals"]]
+                self._found_promos[flipbook] = [Promo(**p) for p in cached.get("promos", [])]
             else:
                 try:
                     html = get(flipbook)
@@ -414,12 +422,18 @@ class Fetcher:
                     raise
                 found = True
                 read = []
-                pages = hofer.beer_pages(json.loads(get(f"{flipbook}spreads.json")))
+                year = date.today().year
+                spreads = json.loads(get(f"{flipbook}spreads.json"))
+                found_promos = {p.id: p for p in hofer.text_discounts(spreads, flipbook, year)}
+                pages = hofer.beer_pages(spreads)
                 pdf_url = hofer.find_pdf(html)
-                if pages and pdf_url:  # the PDF (about 45 MB) only when there is beer in it
-                    read = hofer.parse(get(pdf_url, binary=True), flipbook, date.today().year, pages)
+                if pages and pdf_url:  # the PDF only when there is beer in it
+                    read, pdf_promos = hofer.parse_all(get(pdf_url, binary=True), flipbook, year, pages)
+                    found_promos.update({p.id: p for p in pdf_promos if p.id not in found_promos})
+                self._found_promos[flipbook] = list(found_promos.values())
                 self.cache["leaflets"][flipbook] = {"fetched": date.today().isoformat(), "parser": hofer.VERSION,
-                                                    "deals": [_fields(d) for d in read]}
+                                                    "deals": [_fields(d) for d in read],
+                                                    "promos": [_promo_fields(p) for p in found_promos.values()]}
             for deal in read:
                 deals.setdefault(deal.id, deal)
         if not found:

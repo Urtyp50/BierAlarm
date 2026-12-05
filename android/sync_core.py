@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parents[1]
 SRC = ROOT / "custom_components" / "bieralarm"
 DST = Path(__file__).resolve().parent / "bieralarm"
 FILES = ["const.py", "models.py"]
-SOURCES = ["__init__.py", "billa.py", "hofer.py", "interspar.py", "lidl.py", "mpreis.py", "nearby.py", "nuxt.py", "pdf_layout.py", "penny.py"]
+SOURCES = ["__init__.py", "billa.py", "hofer.py", "interspar.py", "lidl.py", "mpreis.py", "nearby.py", "nuxt.py", "pdf_layout.py", "penny.py", "promos.py"]
 
 if DST.exists():
     shutil.rmtree(DST)

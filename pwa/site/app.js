@@ -1,0 +1,268 @@
+/* BierAlarm web app: the Home Assistant dashboard card (bieralarm-card.js) outside Home Assistant.
+ *
+ * The deals come as JSON files from GitHub Actions (pwa/build_data.py). This file plays the part
+ * of Home Assistant for the card: it builds the entity states the card reads and handles the
+ * actions it sends (beer switches, radius, price alarm, filters). Settings stay in this browser.
+ * The location is rounded before it is sent anywhere: OpenStreetMap gets about 100 m (address)
+ * and a ~1 km box (branches), like the integration does.
+ */
+"use strict";
+
+const STORE_KEY = "bieralarm-pwa";
+const WIKIDATA = {
+  penny: "Q284688", lidl: "Q151954", mpreis: "Q873491", billa: "Q537781",
+  billa_plus: "Q115431077", interspar: "Q15820339", hofer: "Q15815751",
+};
+const OVERPASS = ["https://overpass-api.de/api/interpreter", "https://overpass.kumi.systems/api/interpreter"];
+const NOMINATIM = "https://nominatim.openstreetmap.org/reverse";
+const WEEK = 7 * 864e5;
+
+const $ = (id) => document.getElementById(id);
+const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;" })[c]);
+
+// ------------------------------------------------------------------ settings
+const defaults = {
+  region: null, favorites: [], radius: 0, limit: 0, filter: "", store: "Alle",
+  home: null, useLocation: true, seen: [], nearby: null,
+};
+function load() {
+  try { return { ...defaults, ...JSON.parse(localStorage.getItem(STORE_KEY) || "{}") }; } catch (e) { return { ...defaults }; }
+}
+function save() {
+  try { localStorage.setItem(STORE_KEY, JSON.stringify(S)); } catch (e) { /* private mode */ }
+}
+const S = load();
+let DATA = null;
+let REGIONS = [];
+
+// ------------------------------------------------------------ beer matching
+const norm = (t) => String(t || "").toLowerCase().replace(/ß/g, "ss").normalize("NFKD").replace(/[̀-ͯ]/g, "");
+function matchesBrand(deal, brands) {
+  const hay = norm(`${deal.brand || ""} ${deal.name || deal.title}`);
+  return brands.some((b) => { const w = norm(b).split(/\s+/).filter(Boolean); return w.length && w.every((x) => hay.includes(x)); });
+}
+const isFavorite = (d) => S.favorites.length > 0 && matchesBrand(d, S.favorites);
+const isMatch = (d) => isFavorite(d) || (S.limit > 0 && d.price_per_crate != null && d.price_per_crate <= S.limit);
+
+// ------------------------------------------------------------------- distance
+function km(lat1, lon1, lat2, lon2) {
+  const r = (x) => (x * Math.PI) / 180;
+  const a = Math.sin(r(lat2 - lat1) / 2) ** 2 + Math.cos(r(lat1)) * Math.cos(r(lat2)) * Math.sin(r(lon2 - lon1) / 2) ** 2;
+  return 2 * 6371 * Math.asin(Math.sqrt(a));
+}
+
+// Branches within the radius, from OpenStreetMap; only a rounded box (+2 km) is sent.
+async function loadNearby() {
+  if (!S.home || !S.radius) return;
+  const key = `${S.home.lat.toFixed(3)},${S.home.lon.toFixed(3)},${S.radius}`;
+  if (S.nearby && S.nearby.key === key && Date.now() - S.nearby.time < WEEK) return;
+  const lat = Math.round(S.home.lat * 100) / 100, lon = Math.round(S.home.lon * 100) / 100;
+  const dlat = (S.radius + 2) / 111.32, dlon = (S.radius + 2) / (111.32 * Math.max(Math.cos((lat * Math.PI) / 180), 0.1));
+  const bbox = [lat - dlat, lon - dlon, lat + dlat, lon + dlon].map((v) => v.toFixed(4)).join(",");
+  const ids = Object.values(WIKIDATA).join("|");
+  const query = `[out:json][timeout:30];nwr["shop"]["brand:wikidata"~"^(${ids})$"](${bbox});out center tags;`;
+  const byId = Object.fromEntries(Object.entries(WIKIDATA).map(([s, q]) => [q, s]));
+  for (const url of OVERPASS) {
+    try {
+      const resp = await fetch(url, { method: "POST", body: new URLSearchParams({ data: query }) });
+      if (!resp.ok) continue;
+      const found = {};
+      for (const el of (await resp.json()).elements || []) {
+        const tags = el.tags || {}, store = byId[tags["brand:wikidata"]], p = el.lat != null ? el : el.center || {};
+        if (!store || p.lat == null) continue;
+        const d = km(S.home.lat, S.home.lon, p.lat, p.lon);
+        if (d > S.radius) continue;
+        const street = [tags["addr:street"], tags["addr:housenumber"]].filter(Boolean).join(" ");
+        (found[store] = found[store] || []).push({
+          address: [street, tags["addr:city"]].filter(Boolean).join(", "),
+          distance_km: Math.round(d * 10) / 10, lat: p.lat, lon: p.lon,
+        });
+      }
+      Object.values(found).forEach((l) => l.sort((a, b) => a.distance_km - b.distance_km));
+      S.nearby = { key, time: Date.now(), stores: found };
+      save();
+      return;
+    } catch (e) { /* next mirror */ }
+  }
+  status("Filialen im Umkreis gerade nicht abrufbar (OpenStreetMap).");
+}
+
+// Street name for the start point; OpenStreetMap gets the position rounded to ~100 m.
+async function reverse(lat, lon) {
+  const p = new URLSearchParams({ format: "jsonv2", lat: lat.toFixed(3), lon: lon.toFixed(3), zoom: 17, addressdetails: 1, "accept-language": "de" });
+  try {
+    const a = ((await (await fetch(`${NOMINATIM}?${p}`)).json()) || {}).address || {};
+    const street = a.road || a.pedestrian || a.hamlet;
+    const place = [a.postcode, a.city || a.town || a.village || a.municipality].filter(Boolean).join(" ");
+    return { text: [street, place].filter(Boolean).join(", ") || "Aktueller Standort", state: a.state };
+  } catch (e) { return { text: "Aktueller Standort", state: null }; }
+}
+
+function locate() {
+  if (!S.useLocation || !navigator.geolocation) return;
+  navigator.geolocation.getCurrentPosition(async (pos) => {
+    const lat = pos.coords.latitude, lon = pos.coords.longitude;
+    if (S.home && km(S.home.lat, S.home.lon, lat, lon) < 0.3) return;  // moved less than 300 m
+    const where = await reverse(lat, lon);
+    S.home = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, address: where.text };
+    if (!S.radius) S.radius = 5;
+    // first start: take the region from the location
+    const match = REGIONS.find((r) => r.name === where.state);
+    if (!S.region && match) { S.region = match.name; await loadData(); }
+    save();
+    await loadNearby();
+    render();
+  }, () => status("Ohne Standort: Region oben wählen, der Umkreis bleibt aus."), { maximumAge: 15 * 60e3, timeout: 15e3 });
+}
+
+// --------------------------------------------------------------- data files
+async function loadRegions() {
+  REGIONS = (await (await fetch("data/regions.json", { cache: "no-cache" })).json()).regions;
+  $("region").innerHTML = REGIONS.map((r) => `<option${r.name === S.region ? " selected" : ""}>${esc(r.name)}</option>`).join("");
+}
+async function loadData() {
+  const region = REGIONS.find((r) => r.name === S.region) || REGIONS[0];
+  S.region = region.name;
+  $("region").value = region.name;
+  try {
+    DATA = await (await fetch(`data/${region.file}`, { cache: "no-cache" })).json();
+  } catch (e) {
+    status("Keine Verbindung – zeige die zuletzt geladenen Aktionen.");
+  }
+}
+
+// ------------------------------------------- Home Assistant for the card
+function entity(id, key, state, attributes) {
+  return { reg: { entity_id: id, platform: "bieralarm", translation_key: key },
+           st: { entity_id: id, state: String(state), attributes, last_updated: DATA ? DATA.updated : new Date().toISOString() } };
+}
+
+function buildHass() {
+  const today = new Date().toISOString().slice(0, 10);
+  const all = (DATA ? DATA.deals : []).filter((d) => !d.valid_to || d.valid_to >= today);
+  const nearby = (S.home && S.radius && S.nearby && S.nearby.stores) || null;
+  const stores = DATA ? DATA.stores : {};
+  const away = nearby ? Object.keys(WIKIDATA).filter((s) => !(nearby[s] || []).length) : [];
+  const deals = all.filter((d) => !away.includes(d.store_id)).map((d) => {
+    const near = nearby && nearby[d.store_id] && nearby[d.store_id][0];
+    return { ...d, match: isMatch(d), favorite: isFavorite(d), distance_km: near ? near.distance_km : null };
+  }).sort((a, b) => (a.price_per_crate ?? 1e9) - (b.price_per_crate ?? 1e9));
+  const crates = deals.filter((d) => d.price_per_crate != null);
+  const best = crates[0];
+  const bestL = deals.filter((d) => d.price_per_liter != null).sort((a, b) => a.price_per_liter - b.price_per_liter)[0];
+  const promos = (DATA ? DATA.promos : []).filter((p) => (!p.valid_to || p.valid_to >= today) && !away.includes(p.store_id));
+  const list = [];
+  list.push(entity("sensor.bieralarm_bieraktionen", "deals", deals.length, {
+    deals, errors: DATA ? DATA.errors : {}, promos,
+    nearby: nearby ? Object.fromEntries(Object.entries(nearby).filter(([, b]) => b.length).map(([s, b]) => [stores[s], b[0]])) : {},
+    out_of_range: away.map((s) => stores[s]),
+    radius_km: S.home ? S.radius : 0,
+    start_address: S.home ? S.home.address : "Standort nicht freigegeben",
+    branches: nearby ? Object.entries(nearby).flatMap(([s, b]) => b.slice(0, 8).map((x) => ({ ...x, store: stores[s] }))) : [],
+  }));
+  list.push(entity("sensor.bieralarm_bester_preis_pro_20er_kiste", "best_crate_price", best ? best.price_per_crate : "unknown",
+    best ? { store: best.store, title: best.title } : {}));
+  list.push(entity("sensor.bieralarm_bester_literpreis", "best_price", bestL ? bestL.price_per_liter : "unknown",
+    bestL ? { package: bestL.package } : {}));
+  list.push(entity("text.bieralarm_filter", "filter", S.filter, {}));
+  const options = ["Alle", ...[...new Set(deals.map((d) => d.store))]];
+  if (!options.includes(S.store)) S.store = "Alle";
+  list.push(entity("select.bieralarm_store_filter", "store_filter", S.store, { options }));
+  list.push(entity("number.bieralarm_radius", "radius", S.home ? S.radius : 0, {}));
+  list.push(entity("number.bieralarm_alarm_below_crate_price", "crate_limit", S.limit, {}));
+  const beers = [...(DATA ? DATA.beers : []), ...S.favorites.filter((f) => !(DATA ? DATA.beers : []).some((b) => norm(b) === norm(f)))];
+  beers.forEach((beer, i) => {
+    const [brand, ...rest] = beer.split(" ");
+    const on = S.favorites.some((f) => norm(f) === norm(beer));
+    const image = DATA && DATA.images ? DATA.images[beer] : null;
+    list.push(entity(`switch.bieralarm_alarm_${i}`, "brand", on ? "on" : "off", {
+      beer, brand, sort: rest.join(" ") || "alle Sorten", friendly_name: beer,
+      deals: deals.filter((d) => matchesBrand(d, [beer])).length,
+      entity_picture: image && /^https:\/\//.test(image) ? image : undefined,
+    }));
+  });
+  return {
+    entities: Object.fromEntries(list.map((e) => [e.reg.entity_id, e.reg])),
+    states: Object.fromEntries(list.map((e) => [e.st.entity_id, e.st])),
+    config: S.home ? { latitude: S.home.lat, longitude: S.home.lon, location_name: "Startpunkt" } : { location_name: "Startpunkt" },
+    themes: { darkMode: matchMedia("(prefers-color-scheme: dark)").matches },
+    callService,
+  };
+}
+
+async function callService(domain, service, data) {
+  const id = data.entity_id || "";
+  if (domain === "text") S.filter = data.value || "";
+  else if (domain === "select") S.store = data.option;
+  else if (domain === "number" && id.endsWith("radius")) {
+    S.radius = Number(data.value) || 0;
+    if (!S.home) { status("Für den Umkreis den Standort freigeben."); S.radius = 0; }
+  } else if (domain === "number") S.limit = Number(data.value) || 0;
+  else if (domain === "switch") {
+    const beer = HASS.states[id].attributes.beer;
+    const on = S.favorites.some((f) => norm(f) === norm(beer));
+    S.favorites = on ? S.favorites.filter((f) => norm(f) !== norm(beer)) : [...S.favorites, beer];
+    askNotifications();
+  }
+  save();
+  if (domain === "number" && id.endsWith("radius")) await loadNearby();
+  render();
+}
+
+// ------------------------------------------------------------ notifications
+async function askNotifications() {
+  if (!("Notification" in window) || Notification.permission !== "default") return;
+  try { await Notification.requestPermission(); } catch (e) { /* not supported here */ }
+}
+async function notifyNew(hass) {
+  const deals = hass.states["sensor.bieralarm_bieraktionen"].attributes.deals.filter((d) => d.match && !S.seen.includes(d.id));
+  const alarms = S.favorites.length || S.limit;
+  const promos = alarms ? hass.states["sensor.bieralarm_bieraktionen"].attributes.promos.filter((p) => !S.seen.includes(p.id)) : [];
+  if (!deals.length && !promos.length) return;
+  S.seen = [...S.seen, ...deals.map((d) => d.id), ...promos.map((p) => p.id)].slice(-500);
+  save();
+  if (!("Notification" in window) || Notification.permission !== "granted") return;
+  const lines = [...new Set(promos.map((p) => `${p.store}: ${p.title}`))]
+    .concat(deals.slice(0, 5).map((d) => `${d.store}: ${d.title} – 20er-Kiste € ${(d.price_per_crate ?? 0).toFixed(2).replace(".", ",")}`));
+  const title = promos.length && !deals.length ? "Rabatt auf Bier" : deals.length === 1 ? "Bier in Aktion" : `${deals.length} Bieraktionen`;
+  try {
+    const reg = await navigator.serviceWorker.ready;
+    await reg.showNotification(title, { body: lines.join("\n"), icon: "icons/icon-192.png", badge: "icons/icon-192.png", tag: "bieralarm" });
+  } catch (e) {
+    try { new Notification(title, { body: lines.join("\n"), icon: "icons/icon-192.png" }); } catch (e2) { /* not supported */ }
+  }
+}
+
+// ----------------------------------------------------------------- rendering
+let HASS = null;
+let CARD = null;
+function status(text) { $("status").textContent = text || ""; }
+function render() {
+  HASS = buildHass();
+  if (!CARD) {
+    CARD = document.createElement("bieralarm-card");
+    CARD.setConfig({ title: "BierAlarm", max_rows: 200 });
+    $("card").appendChild(CARD);
+  }
+  CARD.hass = HASS;
+  const upd = DATA ? new Date(DATA.updated) : null;
+  $("updated").textContent = upd ? `Stand ${upd.toLocaleDateString("de-AT", { day: "2-digit", month: "2-digit" })} ${upd.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "";
+  $("loc").textContent = S.home ? "📍 Standort an" : "📍 Standort";
+  notifyNew(HASS);
+}
+
+async function start() {
+  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  await loadRegions();
+  await loadData();
+  render();
+  await loadNearby();
+  render();
+  locate();
+  $("region").addEventListener("change", async (e) => { S.region = e.target.value; save(); await loadData(); render(); });
+  $("loc").addEventListener("click", () => { S.useLocation = true; save(); locate(); askNotifications(); });
+  document.addEventListener("visibilitychange", async () => {
+    if (document.visibilityState === "visible") { await loadData(); render(); locate(); }
+  });
+}
+start();

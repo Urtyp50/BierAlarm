@@ -18,8 +18,9 @@ import io
 import re
 
 from ..models import Deal, Promo, looks_like_beer, parse_volume
+from . import promos as text_promos
 
-VERSION = "layout-4"  # bump when the reader changes, so cached leaflets are read again
+VERSION = "layout-5"  # bump when the reader changes, so cached leaflets are read again
 PRICE_MIN_SIZE = 25.0  # font size of the big tile prices
 TEXT_MAX_SIZE = 12.5
 MAX_ABOVE = 190  # how far (pt) the name may sit above its price
@@ -113,7 +114,16 @@ def parse_all(pdf_bytes: bytes, store: str, url: str, year: int) -> tuple[list[D
             promo.valid_from = page_from or valid_from
             promo.valid_to = page_to or valid_to
             promos.setdefault(promo.id, promo)
+        # '25 % auf alle Biere' written as text (days from the text nearby, else the page)
+        for promo in text_promos.find(page_text(frags), store, url, year, page_from or valid_from, page_to or valid_to):
+            promos.setdefault(promo.id, promo)
     return list(deals.values()), list(promos.values())
+
+
+def page_text(frags: list[_Frag]) -> str:
+    """The page's text top to bottom, left to right (for phrases across several fragments)."""
+    lines = sorted(frags, key=lambda f: (-round(f.y / 4), f.x))
+    return " ".join(f.text for f in lines)
 
 
 def _days(frags: list[_Frag], year: int) -> tuple[str, str] | None:

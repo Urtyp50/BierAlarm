@@ -623,7 +623,11 @@ class BierAlarmCard extends HTMLElement {
     });
 
     // diagnosis only when something is wrong
-    const diag = Object.entries(errors).map(([k, v]) => [k, v, "bad"]);
+    const label = { penny: "PENNY", lidl: "Lidl", mpreis: "MPREIS", billa: "BILLA", billa_plus: "BILLA PLUS",
+      interspar: "INTERSPAR", hofer: "HOFER", umkreis: "Umkreis", custom: "Eigenes Flugblatt" };
+    // plain words first, the technical detail (host / file) after it
+    const why = (v) => /zu groß/.test(v) ? "Flugblatt zu groß – " + v : /403|verweigert/.test(v) ? "Zugriff gesperrt – " + v : v;
+    const diag = Object.entries(errors).map(([k, v]) => [label[k] || k, why(String(v)), "bad"]);
     E.secD.classList.toggle("hide", !diag.length);
     E.tDi.innerHTML = diag.map((t) => `<div class="tile ${t[2]}"><em>${this._esc(t[0])}</em><b>Fehler</b><small title="${this._esc(t[1])}">${this._esc(t[1])}</small></div>`).join("");
   }

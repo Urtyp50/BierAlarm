@@ -8,3 +8,6 @@ android/bin/
 android/.buildozer/
 ios/work/
 dist/
+pwa/.cache/
+pwa/site/data/
+pwa/site/bieralarm-card.js

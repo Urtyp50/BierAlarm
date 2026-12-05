@@ -35,7 +35,7 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 - **Umkreis** (`number.bieralarm_radius`, auch in der Karte mit − / + änderbar): nur Märkte mit einer Filiale im Umkreis (z. B. 7 km) um den Standort aus den Home-Assistant-Einstellungen. Die Filialen kommen einmal pro Woche von OpenStreetMap; dabei wird nur ein grob gerundeter Bereich abgefragt. Für die Adresse des Startpunkts in der Karte geht einmalig eine auf ca. 100 m gerundete Position an OpenStreetMap (Nominatim).
 - **Preis-Alarm** (`number.bieralarm_alarm_below_crate_price`): Glocke und Benachrichtigung, wenn eine 20er-Kiste höchstens so viel kostet. 0 = nur die gewählten Sorten.
 - **Sorten-Schalter**: `switch.bieralarm_alarm_zipfer_urtyp`, `switch.bieralarm_alarm_zipfer_marzen` usw., ein Schalter pro Biersorte: an = benachrichtigen. Jeder Schalter zeigt das Produktfoto der letzten Aktion dieser Sorte. Sie sind mit *Lieblingsmarken* in den Einstellungen verbunden. Dort trägst du auch eigene Sorten ein; nur die Marke (z. B. `Zipfer`) heißt alle Sorten.
-- **Rabatt auf alle Biere**: Aktionen wie „bis zu 25 % auf Bier“ (z. B. BILLA und BILLA PLUS am Freitag und Samstag) erscheinen als Banner in Karte und Seitenleiste, mit Tagen und Bedingungen aus der Fußnote, und lösen einmal eine Benachrichtigung aus, wenn du Sorten oder einen Preis-Alarm gewählt hast
+- **Rabatt auf alle Biere**: Aktionen wie „bis zu 25 % auf Bier“ oder „… auf alle Getränke“ erscheinen als Banner in Karte und Seitenleiste, mit Tagen und Bedingungen, und lösen einmal eine Benachrichtigung aus, wenn du Sorten oder einen Preis-Alarm gewählt hast. Gesucht wird bei allen Märkten: in den PDF-Flugblättern (BILLA, BILLA PLUS, INTERSPAR, HOFER, eigene PDFs) als Text oder als große Prozentzahl neben „BIER“, und auf den Seiten von PENNY, Lidl und MPREIS als Text. Steht eine Aktion nur als Bild im Flugblatt, wird sie nicht erkannt.
 - **Alkoholgehalt** in % vol bei jeder Aktion: aus den Angaben des Markts, sonst ein typischer Wert der Sorte (in der Karte mit „ca.“ markiert)
 - **Filter für Dashboards**: `text.bieralarm_filter` (Suchtext, z. B. `Urtyp`) und `select.bieralarm_store_filter` (Markt)
 - **Alarm**: Benachrichtigung über eine `notify`-Entität (z. B. dein Handy) oder als Home-Assistant-Meldung. Jede Aktion wird nur einmal gemeldet.
@@ -49,6 +49,16 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 3. Eine riesige Prozentzahl neben einem großen „BIER“ ist ein Rabatt auf alle Biere; die Bedingungen kommen aus der Fußnote daneben.
 4. Nur wenn so kein Bier gefunden wird und eine **KI-Aufgabe** (`ai_task`) eingestellt ist, liest die KI die Bier-Seiten.
 5. Das Ergebnis wird pro Flugblatt gespeichert, das PDF wird also nur einmal pro Woche geladen.
+
+## Web-App (PWA) fürs Handy
+
+**https://urtyp50.github.io/BierAlarm/** im Browser öffnen und „Zum Home-Bildschirm“ wählen (iPhone: Safari → Teilen; Android: Chrome → ⋮). Dann sieht sie aus wie eine App, ohne Sideloading und ohne Ablaufdatum.
+
+- dieselbe Karte wie in Home Assistant: Bestpreise, Rabatt-Banner, Umkreis-Karte, Suche, Markt-Filter, Sorten und Preis-Alarm
+- Region wählen oder den Standort freigeben (dann auch Umkreis und Entfernungen)
+- deine Sorten, dein Umkreis und dein Standort bleiben im Browser; für Karte und Filialen geht nur eine gerundete Position an OpenStreetMap
+- die Aktionen liest GitHub Actions dreimal täglich (`pwa/build_data.py`, `.github/workflows/pwa.yml`)
+- Benachrichtigung beim Öffnen, wenn es neue Treffer gibt (wo der Browser das erlaubt; auf dem iPhone ab iOS 16.4 nur als Home-Bildschirm-App)
 
 ## App für iPhone und Android (ohne Home Assistant)
 
