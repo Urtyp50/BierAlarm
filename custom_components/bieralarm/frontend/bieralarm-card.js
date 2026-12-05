@@ -425,7 +425,7 @@ class BierAlarmCard extends HTMLElement {
       const logo = C.store_logos ? (C.logos[b.store] || BA_LOGO[b.store]) : null;
       const col = BA_STORE[b.store] || "#546e7a";
       const tip = [b.store, b.address, this._fmt(b.distance_km, 1) + " km"].filter(Boolean).join(" · ");
-      const inner = logo ? `<img alt="" src="${this._esc(logo)}" referrerpolicy="no-referrer">` : `<span>${this._esc(b.store.slice(0, 2))}</span>`;
+      const inner = logo ? `<img alt="" src="${this._esc(logo)}" referrerpolicy="no-referrer">` : `<span>${this._esc(String(b.store || "?").slice(0, 2))}</span>`;
       return `<div class="pin${nearest[b.store] === b ? " near" : ""}" style="left:${x}px;top:${y}px;background:${logo ? "#fff" : col}" title="${this._esc(tip)}">${inner}</div>`;
     }).join("");
     E.mp.innerHTML = pins + `<div class="home" style="left:${w / 2}px;top:${h / 2}px" title="Startpunkt"><ha-icon icon="mdi:home"></ha-icon></div>`;

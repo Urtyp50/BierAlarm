@@ -172,7 +172,8 @@ function entity(id, key, state, attributes) {
 function buildHass() {
   const today = new Date().toISOString().slice(0, 10);
   const all = (DATA ? DATA.deals : []).filter((d) => !d.valid_to || d.valid_to >= today);
-  const nearby = (S.home && S.radius && S.nearby && S.nearby.stores) || null;
+  // branches only together with the deals: without data there are no store names for the map pins
+  const nearby = (DATA && S.home && S.radius && S.nearby && S.nearby.stores) || null;
   const stores = DATA ? DATA.stores : {};
   const away = nearby ? Object.keys(WIKIDATA).filter((s) => !(nearby[s] || []).length) : [];
   const deals = all.filter((d) => !away.includes(d.store_id)).map((d) => {
@@ -276,7 +277,7 @@ function render() {
     CARD.setConfig({ title: "BierAlarm", max_rows: 200 });
     $("card").appendChild(CARD);
   }
-  CARD.hass = HASS;
+  try { CARD.hass = HASS; } catch (e) { console.error(e); }  // a drawing error must not stop the app
   const upd = DATA ? new Date(DATA.updated) : null;
   $("updated").textContent = upd ? `Stand ${upd.toLocaleDateString("de-AT", { day: "2-digit", month: "2-digit" })} ${upd.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "";
   $("loc").textContent = S.home ? `📍 ${S.home.town || "Standort"}` : "📍 Standort";
@@ -287,6 +288,7 @@ function render() {
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await loadRegions();
+  if (S.region) { await loadData(); showRegions(); render(); }  // the last region at once, the position may change it
   if (!S.region || !S.regionManual) {
     // first the device position (it picks the region), Wien only if there is none
     status(S.useLocation && navigator.geolocation ? "Standort wird gesucht …" : "");
