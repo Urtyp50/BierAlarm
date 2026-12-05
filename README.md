@@ -55,7 +55,7 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 **https://urtyp50.github.io/BierAlarm/** im Browser öffnen und „Zum Home-Bildschirm“ wählen (iPhone: Safari → Teilen; Android: Chrome → ⋮). Dann sieht sie aus wie eine App, ohne Sideloading und ohne Ablaufdatum.
 
 - dieselbe Karte wie in Home Assistant: Bestpreise, Rabatt-Banner, Umkreis-Karte, Suche, Markt-Filter, Sorten und Preis-Alarm
-- Region wählen oder den Standort freigeben (dann auch Umkreis und Entfernungen)
+- beim ersten Öffnen kommt die Region aus dem Standort des Handys (oben links mit 📍); eine von Hand gewählte Region bleibt, 📍 schaltet zurück auf den Standort. Ohne Standort gilt Wien.
 - deine Sorten, dein Umkreis und dein Standort bleiben im Browser; für Karte und Filialen geht nur eine gerundete Position an OpenStreetMap
 - die Aktionen liest GitHub Actions dreimal täglich (`pwa/build_data.py`, `.github/workflows/pwa.yml`)
 - Benachrichtigung beim Öffnen, wenn es neue Treffer gibt (wo der Browser das erlaubt; auf dem iPhone ab iOS 16.4 nur als Home-Bildschirm-App)
@@ -94,6 +94,10 @@ Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlar
 3. Einmal den Entwicklermodus einschalten (siehe oben) und die App öffnen. Beim ersten Start fragt sie nach dem Standort und nach Mitteilungen.
 
 Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` baut daraus die iPhone-App. GitHub Actions baut die `.ipa` bei einem Tag `ios-v…` (`ios.yml`) und die `.apk` bei einem Tag `android-v…` (`android.yml`) und legt sie als Vorabversion unter Releases ab.
+
+## Versionen
+
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.0**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 

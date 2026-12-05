@@ -36,6 +36,12 @@ def slug(region: str) -> str:
     return region.lower().replace("ä", "ae").replace("ö", "oe").replace("ü", "ue").replace(" ", "-")
 
 
+def version() -> str:
+    """One version number for the integration, the apps and the web app (from manifest.json)."""
+    with open(os.path.join(HERE, "..", "custom_components", "bieralarm", "manifest.json"), encoding="utf-8") as f:
+        return json.load(f)["version"]
+
+
 def build(out_dir: str, cache_dir: str) -> dict:
     os.makedirs(out_dir, exist_ok=True)
     # One cache for all regions: a leaflet that is the same everywhere (HOFER, PENNY) is read once.
@@ -63,7 +69,8 @@ def build(out_dir: str, cache_dir: str) -> dict:
         summary[region] = {"deals": len(deals), "promos": len(data["promos"]), "errors": list(data["errors"])}
         print(f"{region}: {len(deals)} Aktionen, {len(data['promos'])} Rabatte, Fehler: {list(data['errors']) or '-'}")
     with open(os.path.join(out_dir, "regions.json"), "w", encoding="utf-8") as f:
-        json.dump({"regions": [{"name": r, "file": f"{slug(r)}.json"} for r in BILLA_REGIONS]}, f, ensure_ascii=False)
+        json.dump({"version": version(), "regions": [{"name": r, "file": f"{slug(r)}.json"} for r in BILLA_REGIONS]},
+                  f, ensure_ascii=False)
     return summary
 
 

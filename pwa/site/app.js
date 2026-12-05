@@ -22,7 +22,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 // ------------------------------------------------------------------ settings
 const defaults = {
-  region: null, favorites: [], radius: 0, limit: 0, filter: "", store: "Alle",
+  region: null, regionManual: false, favorites: [], radius: 0, limit: 0, filter: "", store: "Alle",
   home: null, useLocation: true, seen: [], nearby: null,
 };
 function load() {
@@ -93,32 +93,64 @@ async function reverse(lat, lon) {
   try {
     const a = ((await (await fetch(`${NOMINATIM}?${p}`)).json()) || {}).address || {};
     const street = a.road || a.pedestrian || a.hamlet;
-    const place = [a.postcode, a.city || a.town || a.village || a.municipality].filter(Boolean).join(" ");
-    return { text: [street, place].filter(Boolean).join(", ") || "Aktueller Standort", state: a.state };
-  } catch (e) { return { text: "Aktueller Standort", state: null }; }
+    const town = a.city || a.town || a.village || a.municipality;
+    const place = [a.postcode, town].filter(Boolean).join(" ");
+    return { text: [street, place].filter(Boolean).join(", ") || "Aktueller Standort", town, state: a.state };
+  } catch (e) { return { text: "Aktueller Standort", town: null, state: null }; }
 }
 
-function locate() {
-  if (!S.useLocation || !navigator.geolocation) return;
-  navigator.geolocation.getCurrentPosition(async (pos) => {
-    const lat = pos.coords.latitude, lon = pos.coords.longitude;
-    if (S.home && km(S.home.lat, S.home.lon, lat, lon) < 0.3) return;  // moved less than 300 m
+function position() {
+  return new Promise((resolve) => {
+    if (!navigator.geolocation) { resolve(null); return; }
+    navigator.geolocation.getCurrentPosition(resolve, () => resolve(null), { maximumAge: 15 * 60e3, timeout: 10e3 });
+  });
+}
+
+// The device position becomes the start point; its state (Bundesland) picks the region
+// unless a region was chosen by hand. Returns false when there is no position.
+async function locate() {
+  if (!S.useLocation) return false;
+  const pos = await position();
+  if (!pos) {
+    status(S.region ? "" : "Ohne Standort: Region oben wählen, der Umkreis bleibt aus.");
+    return false;
+  }
+  const lat = pos.coords.latitude, lon = pos.coords.longitude;
+  const moved = !S.home || km(S.home.lat, S.home.lon, lat, lon) >= 0.3;  // less than 300 m: keep it
+  if (moved || !S.home.state) {
     const where = await reverse(lat, lon);
-    S.home = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000, address: where.text };
+    S.home = { lat: Math.round(lat * 1000) / 1000, lon: Math.round(lon * 1000) / 1000,
+               address: where.text, town: where.town, state: where.state };
     if (!S.radius) S.radius = 5;
-    // first start: take the region from the location
-    const match = REGIONS.find((r) => r.name === where.state);
-    if (!S.region && match) { S.region = match.name; await loadData(); }
-    save();
-    await loadNearby();
-    render();
-  }, () => status("Ohne Standort: Region oben wählen, der Umkreis bleibt aus."), { maximumAge: 15 * 60e3, timeout: 15e3 });
+  }
+  const match = REGIONS.find((r) => r.name === S.home.state);
+  if (match && !S.regionManual && S.region !== match.name) {
+    S.region = match.name;
+    await loadData();
+  }
+  status("");
+  save();
+  showRegions();
+  await loadNearby();
+  render();
+  return true;
 }
 
 // --------------------------------------------------------------- data files
 async function loadRegions() {
-  REGIONS = (await (await fetch("data/regions.json", { cache: "no-cache" })).json()).regions;
-  $("region").innerHTML = REGIONS.map((r) => `<option${r.name === S.region ? " selected" : ""}>${esc(r.name)}</option>`).join("");
+  const info = await (await fetch("data/regions.json", { cache: "no-cache" })).json();
+  REGIONS = info.regions;
+  if (info.version) $("version").textContent = `Version ${info.version}`;
+  showRegions();
+}
+// top left: the region; '📍' marks the one taken from the device position
+function showRegions() {
+  const auto = !S.regionManual && S.home && S.home.state;
+  $("region").innerHTML = REGIONS.map((r) => {
+    const here = auto && r.name === S.home.state;
+    return `<option value="${esc(r.name)}"${r.name === S.region ? " selected" : ""}>${here ? "📍 " : ""}${esc(r.name)}</option>`;
+  }).join("");
+  if (S.region) $("region").value = S.region;
 }
 async function loadData() {
   const region = REGIONS.find((r) => r.name === S.region) || REGIONS[0];
@@ -247,20 +279,44 @@ function render() {
   CARD.hass = HASS;
   const upd = DATA ? new Date(DATA.updated) : null;
   $("updated").textContent = upd ? `Stand ${upd.toLocaleDateString("de-AT", { day: "2-digit", month: "2-digit" })} ${upd.toLocaleTimeString("de-AT", { hour: "2-digit", minute: "2-digit" })}` : "";
-  $("loc").textContent = S.home ? "📍 Standort an" : "📍 Standort";
+  $("loc").textContent = S.home ? `📍 ${S.home.town || "Standort"}` : "📍 Standort";
+  $("loc").title = S.home ? `Startpunkt: ${S.home.address}` : "Aktuellen Standort verwenden";
   notifyNew(HASS);
 }
 
 async function start() {
   if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
   await loadRegions();
+  if (!S.region || !S.regionManual) {
+    // first the device position (it picks the region), Wien only if there is none
+    status(S.useLocation && navigator.geolocation ? "Standort wird gesucht …" : "");
+    if (await locate()) {
+      if (!DATA) { await loadData(); showRegions(); render(); }  // position outside Austria: default region
+      return listen();
+    }
+  }
   await loadData();
+  showRegions();
   render();
   await loadNearby();
   render();
-  locate();
-  $("region").addEventListener("change", async (e) => { S.region = e.target.value; save(); await loadData(); render(); });
-  $("loc").addEventListener("click", () => { S.useLocation = true; save(); locate(); askNotifications(); });
+  listen();
+}
+
+function listen() {
+  $("region").addEventListener("change", async (e) => {
+    S.region = e.target.value;
+    S.regionManual = true;  // chosen by hand: the position no longer changes it
+    save(); showRegions(); await loadData(); render();
+  });
+  $("loc").addEventListener("click", async () => {
+    S.useLocation = true;
+    S.regionManual = false;  // back to the region of the device position
+    save();
+    status("Standort wird gesucht …");
+    await locate();
+    askNotifications();
+  });
   document.addEventListener("visibilitychange", async () => {
     if (document.visibilityState === "visible") { await loadData(); render(); locate(); }
   });
