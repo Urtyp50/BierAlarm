@@ -7,6 +7,7 @@ import json
 from dataclasses import dataclass, field
 from datetime import date, datetime
 import logging
+import re
 from typing import Any
 
 import aiohttp
@@ -548,12 +549,22 @@ def _promo_fields(promo: Promo) -> dict:
     return data
 
 
+_MARKUP = re.compile(r"[\[\]()<>*_`#|!~\\]")
+
+
+def plain(text: str | None, limit: int = 200) -> str:
+    """Leaflet text for notifications: no Markdown or HTML (persistent notifications render
+    Markdown, so a manipulated PDF could otherwise add links or load outside images)."""
+    text = re.sub(r"\s+", " ", _MARKUP.sub("", text or "")).strip()
+    return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
+
+
 def promo_line(group: list[Promo]) -> str:
     first = group[0]
     stores = " & ".join(STORE_NAMES.get(p.store, p.store) for p in group)
     days = promo_days(first.valid_from, first.valid_to)
-    note = f" ({first.note})" if first.note else ""
-    return f"🏷️ {stores}: {first.title}{f', {days}' if days else ''}{note}"
+    note = f" ({plain(first.note)})" if first.note else ""
+    return f"🏷️ {stores}: {plain(first.title, 60)}{f', {days}' if days else ''}{note}"
 
 
 def _deal_fields(deal: Deal) -> dict:
@@ -572,8 +583,9 @@ def _line(deal: Deal, favorite: bool = True) -> str:
         else ""
     )
     store = STORE_NAMES.get(deal.store, deal.store)
-    extra = f" – {deal.condition}" if deal.condition else ""
+    extra = f" – {plain(deal.condition, 120)}" if deal.condition else ""
     alcohol = deal.as_dict()["alcohol"]
     alc = f" · {alcohol:.1f} % vol".replace(".", ",") if alcohol else ""
     why = "" if favorite else " (Preis-Alarm)"
-    return f"• {store}: {deal.title} {deal.package or ''}{alc} {price}{per_l}{extra}{why}".replace("  ", " ")
+    title, package = plain(deal.title, 100), plain(deal.package, 100)
+    return f"• {store}: {title} {package}{alc} {price}{per_l}{extra}{why}".replace("  ", " ")

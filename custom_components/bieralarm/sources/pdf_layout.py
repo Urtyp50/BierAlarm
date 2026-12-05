@@ -160,6 +160,8 @@ def _page_promos(frags: list[_Frag], store: str, url: str) -> list[Promo]:
         ]
         mark = min(marks, key=lambda f: abs(f.y - big.y) + abs(f.x - big.x), default=None)
         note = notes.get(mark.text[0]) if mark else None
+        if note and len(note) > 300:  # a footnote, not a page of text
+            note = note[:299].rstrip() + "…"
         promos.append(Promo(store=store, percent=percent, category="Bier", note=note, url=url))
     return promos
 

@@ -296,3 +296,14 @@ def test_wine_discount_is_not_beer():
 
     frags = [_Frag(139, 509, 200.9, "25"), _Frag(118, 466, 29.7, "WEIN,"), _Frag(54, 436, 29.7, "SCHAUMWEIN")]
     assert _page_promos(frags, "billa_plus", "x") == []
+
+
+def test_notification_text_has_no_markup():
+    """Leaflet text in notifications: no Markdown links or images from a manipulated PDF."""
+    from custom_components.bieralarm.coordinator import plain, promo_line
+    from custom_components.bieralarm.models import Promo
+
+    bad = "Ausgenommen Pfand ![x](https://evil.example/t.png) [hier](https://evil.example) <img src=x>"
+    line = promo_line([Promo("billa", 25, valid_from="2026-12-04", valid_to="2026-12-05", note=bad)])
+    assert "](" not in line and "<" not in line and "![" not in line
+    assert len(plain("x" * 500)) == 200
