@@ -87,16 +87,18 @@ def _texts(frags: list[_Frag]) -> list[str]:
     return [f.text for f in frags] + [f"{a.text} {b.text}" for a, b in zip(frags, frags[1:])]
 
 
-def parse(pdf_bytes: bytes, store: str, url: str, year: int) -> list[Deal]:
-    return parse_all(pdf_bytes, store, url, year)[0]
+def parse(pdf_bytes: bytes, store: str, url: str, year: int, max_pages: int | None = None) -> list[Deal]:
+    return parse_all(pdf_bytes, store, url, year, max_pages)[0]
 
 
-def parse_all(pdf_bytes: bytes, store: str, url: str, year: int) -> tuple[list[Deal], list[Promo]]:
+def parse_all(
+    pdf_bytes: bytes, store: str, url: str, year: int, max_pages: int | None = None
+) -> tuple[list[Deal], list[Promo]]:
     """Beer offers and discounts on all beer ('bis zu 25 % auf Bier') of one leaflet."""
     from pypdf import PdfReader  # noqa: PLC0415 - heavy import, only when needed
 
     reader = PdfReader(io.BytesIO(pdf_bytes))
-    pages = [_fragments(p) for p in reader.pages]
+    pages = [_fragments(p) for p in list(reader.pages)[:max_pages]]
     # the cover says 'GÜLTIG VON DO., 3. 12. BIS MI., 9. 12.'; other pages may name longer ranges (Christmas)
     valid_from, valid_to = (_validity(_texts(pages[0]), year) if pages else (None, None))
     if not valid_from:

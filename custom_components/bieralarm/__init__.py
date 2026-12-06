@@ -11,6 +11,7 @@ from homeassistant.components.http import StaticPathConfig
 from homeassistant.config_entries import ConfigEntry
 from homeassistant.const import Platform
 from homeassistant.core import HomeAssistant, ServiceCall, callback
+from homeassistant.exceptions import Unauthorized
 import homeassistant.helpers.config_validation as cv
 
 from .const import (
@@ -38,6 +39,11 @@ async def async_setup(hass: HomeAssistant, config: dict) -> bool:
     websocket_api.async_register_command(hass, ws_deals)
 
     async def refresh(call: ServiceCall) -> None:
+        if call.data.get("reanalyse") and call.context.user_id:
+            # Reading every leaflet again downloads large PDFs and may run paid AI requests: admins only.
+            user = await hass.auth.async_get_user(call.context.user_id)
+            if user is None or not user.is_admin:
+                raise Unauthorized(context=call.context)
         for entry in hass.config_entries.async_loaded_entries(DOMAIN):
             if call.data.get("reanalyse"):
                 await entry.runtime_data.async_clear_leaflet_cache()

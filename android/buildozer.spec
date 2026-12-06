@@ -5,8 +5,8 @@ package.domain = io.github.urtyp50
 source.dir = .
 source.include_exts = py,png,ttf
 source.exclude_dirs = bin,.buildozer,__pycache__
-version = 0.13.4
-requirements = python3,kivy==2.3.0,pypdf,certifi,tzdata,plyer
+version = 0.13.5
+requirements = python3,kivy==2.3.0,pypdf==6.21.4,certifi,tzdata,plyer
 orientation = portrait
 fullscreen = 0
 icon.filename = %(source.dir)s/icon.png

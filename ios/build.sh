@@ -25,7 +25,7 @@ venv/bin/python "$REPO/ios/patch_kivy_ios.py"
 xcodebuild -downloadComponent MetalToolchain >/dev/null 2>&1 || true
 
 toolchain build python3 kivy
-toolchain pip install pypdf certifi tzdata plyer
+toolchain pip install "pypdf==6.21.4" certifi tzdata plyer
 
 # app sources: the Android app plus the readers of the integration
 python3 "$REPO/android/sync_core.py"

@@ -349,3 +349,18 @@ def test_text_discounts_not_found(text):
     from custom_components.bieralarm.sources import promos
 
     assert promos.find(promos.html_text(text), "penny", "x", 2026) == []
+
+
+def test_extra_leaflets_https_only():
+    from bieralarm.models import extra_leaflet_urls
+
+    good, bad = extra_leaflet_urls("https://a.at/x.pdf\nhttp://b.at/y.pdf, ftp://c , HTTPS://d.at/z.pdf")
+    assert good == ["https://a.at/x.pdf", "HTTPS://d.at/z.pdf"]
+    assert bad == ["http://b.at/y.pdf", "ftp://c"]
+    assert extra_leaflet_urls("") == ([], [])
+
+
+def test_pdf_page_limit():
+    pdf = (FIXTURES / "billa_kw47_bier.pdf").read_bytes()
+    assert pdf_layout.parse(pdf, "billa", "x", 2026)
+    assert pdf_layout.parse(pdf, "billa", "x", 2026, max_pages=0) == []

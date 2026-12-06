@@ -27,7 +27,7 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 | BILLA / BILLA PLUS | PDF-Flugblatt von billa.at, gelesen über die Anordnung auf der Seite | Nein |
 | INTERSPAR | PDF-Download des Regional-Flugblatts auf flugblatt.interspar.at | Nein |
 | HOFER | PDF-Download des Katalogs auf katalog.hofer.at (diese und nächste Woche). Das PDF (ca. 45 MB) wird nur geladen, wenn laut Seitentext Bier drin ist, und dann einmal pro Woche. | Nein |
-| Eigene Flugblätter | Beliebige PDF-Links | Nur wenn die Anordnung nicht erkannt wird |
+| Eigene Flugblätter | Beliebige PDF-Links (nur `https://`, bis 30 MB und 80 Seiten) | Nur wenn die Anordnung nicht erkannt wird |
 
 - **Preis pro 20er-Kiste**: Jede Aktion wird auf 20 × 0,5 l (10 Liter) umgerechnet, damit Dosen, Träger und Kisten vergleichbar sind (ohne Pfand)
 - **Seitenleiste „BierAlarm“**: alle Aktionen als Karten, sortierbar nach Kistenpreis, Preis, Rabatt oder Ablauf, mit Filter nach Markt und Suche
@@ -40,7 +40,7 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 - **Filter für Dashboards**: `text.bieralarm_filter` (Suchtext, z. B. `Urtyp`) und `select.bieralarm_store_filter` (Markt)
 - **Alarm**: Benachrichtigung über eine `notify`-Entität (z. B. dein Handy) oder als Home-Assistant-Meldung. Jede Aktion wird nur einmal gemeldet.
 - **Events** `bieralarm_new_deal` (neue Bieraktion) und `bieralarm_new_promo` (Rabatt auf alle Biere) für eigene Automationen
-- **Aktion** `bieralarm.refresh`, optional mit `reanalyse: true`, damit die KI die PDFs neu liest
+- **Aktion** `bieralarm.refresh`, optional mit `reanalyse: true`, damit alle PDFs neu gelesen werden (nur für Admins, weil dabei große PDFs geladen und eventuell kostenpflichtige KI-Anfragen gestellt werden)
 
 ### So werden PDF-Flugblätter gelesen
 
@@ -98,7 +98,7 @@ Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` ba
 
 ## Versionen
 
-Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.4**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.5**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 
@@ -122,6 +122,13 @@ type: custom:bieralarm-card
 
 Sie zeigt den besten Kistenpreis, eine kleine Karte mit den Filialen im Umkreis und der Adresse des Startpunkts, Suche und Markt-Filter, alle Aktionen mit Preis pro 20er-Kiste und Entfernung sowie die Sorten-Schalter, gruppiert nach Marke.
 
+**Datenschutz der Umkreis-Karte:** Die Kartenbilder lädt dein Browser direkt von OpenStreetMap (`tile.openstreetmap.org`). Dabei sieht OpenStreetMap, welcher Kartenausschnitt rund um dein Zuhause geladen wird (auf einige hundert Meter genau), deine IP-Adresse und, weil OpenStreetMap das verlangt, die Adresse deiner Home-Assistant-Seite (z. B. `https://meinhaus.duckdns.org`). Wer das nicht möchte, schaltet die Karte ab; Umkreis und Entfernungen funktionieren weiter:
+
+```yaml
+type: custom:bieralarm-card
+map: false
+```
+
 ## Einstellungen
 
 | Option | Bedeutung |
@@ -134,7 +141,7 @@ Sie zeigt den besten Kistenpreis, eine kleine Karte mit den Filialen im Umkreis 
 | Lieblingsmarken | z. B. `Gösser, Stiegl, Ottakringer` |
 | Alarm unter Literpreis | z. B. `1,50` €/l |
 | Benachrichtigung an | `notify`-Entität, leer = Home-Assistant-Meldung |
-| Weitere PDF-Flugblatt-Links | Ein Link pro Zeile |
+| Weitere PDF-Flugblatt-Links | Ein `https://`-Link pro Zeile |
 
 Ein Alarm kommt, wenn eine **Lieblingsmarke** in Aktion ist **oder** ein Bier **unter dem Literpreis** liegt.
 

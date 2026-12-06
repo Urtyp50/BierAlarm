@@ -41,13 +41,13 @@ Flugblatt-Text:
 """
 
 
-def extract_beer_text(pdf_bytes: bytes) -> str:
+def extract_beer_text(pdf_bytes: bytes, max_pages: int | None = None) -> str:
     """Text of the pages that mention beer, page by page (CPU bound: run in executor)."""
     from pypdf import PdfReader  # noqa: PLC0415 - heavy import, only when needed
 
     reader = PdfReader(BytesIO(pdf_bytes))
     parts: list[str] = []
-    for number, page in enumerate(reader.pages, start=1):
+    for number, page in enumerate(list(reader.pages)[:max_pages], start=1):
         try:
             text = page.extract_text() or ""
         except Exception:  # noqa: BLE001 - one broken page should not stop the rest
