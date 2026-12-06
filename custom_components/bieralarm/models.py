@@ -298,3 +298,10 @@ def typical_alcohol(deal: Deal) -> float | None:
         if all(w in hay for w in words) and (best is None or len(words) > best[0]):
             best = (len(words), value)
     return best[1] if best else None
+
+
+def extra_leaflet_urls(raw: str) -> tuple[list[str], list[str]]:
+    """Split the 'own leaflets' option into (https links, rejected entries)."""
+    items = [u.strip() for u in (raw or "").replace("\n", ",").split(",") if u.strip()]
+    good = [u for u in items if u.lower().startswith("https://")]
+    return good, [u for u in items if u not in good]

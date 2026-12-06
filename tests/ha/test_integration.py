@@ -344,3 +344,32 @@ async def test_crate_limit_rematches_without_reload(hass: HomeAssistant, mock_pa
     assert entry.runtime_data is coordinator
     assert before > 0
     assert hass.states.get("sensor.bieralarm_beer_deals").attributes["matches"] == 0
+
+
+async def test_config_flow_rejects_http_leaflets(hass: HomeAssistant) -> None:
+    result = await hass.config_entries.flow.async_init(DOMAIN, context={"source": "user"})
+    result = await hass.config_entries.flow.async_configure(
+        result["flow_id"], {**OPTIONS, "extra_leaflets": "https://a.example/x.pdf\nhttp://b.example/y.pdf"}
+    )
+    assert result["type"] is FlowResultType.FORM
+    assert result["errors"] == {"extra_leaflets": "https_only"}
+
+
+async def test_reanalyse_only_for_admins(hass: HomeAssistant, mock_pages, hass_read_only_user, hass_admin_user) -> None:
+    from homeassistant.core import Context
+    from homeassistant.exceptions import Unauthorized
+
+    assert await async_setup_component(hass, "persistent_notification", {})
+    entry = MockConfigEntry(domain=DOMAIN, title="BierAlarm", data={}, options=OPTIONS)
+    entry.add_to_hass(hass)
+    assert await hass.config_entries.async_setup(entry.entry_id)
+    await hass.async_block_till_done()
+
+    user = Context(user_id=hass_read_only_user.id)
+    with pytest.raises(Unauthorized):
+        await hass.services.async_call(DOMAIN, "refresh", {"reanalyse": True}, blocking=True, context=user)
+    # a plain refresh stays open to everyone, reanalyse to admins and automations
+    await hass.services.async_call(DOMAIN, "refresh", {}, blocking=True, context=user)
+    admin = Context(user_id=hass_admin_user.id)
+    await hass.services.async_call(DOMAIN, "refresh", {"reanalyse": True}, blocking=True, context=admin)
+    await hass.services.async_call(DOMAIN, "refresh", {"reanalyse": True}, blocking=True)

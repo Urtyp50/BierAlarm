@@ -5,6 +5,7 @@
     },
     "error": {
       "no_stores": "Wähle mindestens einen Markt oder trag einen Flugblatt-Link ein.",
+      "https_only": "Für eigene Flugblätter sind nur https://-Links erlaubt.",
       "ai_required": "BILLA und eigene PDF-Flugblätter brauchen eine KI-Aufgabe (AI Task), die das Flugblatt liest."
     },
     "step": {
@@ -34,6 +35,7 @@
   "options": {
     "error": {
       "no_stores": "Wähle mindestens einen Markt oder trag einen Flugblatt-Link ein.",
+      "https_only": "Für eigene Flugblätter sind nur https://-Links erlaubt.",
       "ai_required": "BILLA und eigene PDF-Flugblätter brauchen eine KI-Aufgabe (AI Task), die das Flugblatt liest."
     },
     "step": {

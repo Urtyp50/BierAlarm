@@ -51,7 +51,7 @@ from .const import (
     UPDATE_INTERVAL,
     USER_AGENT,
 )
-from .models import Deal, Promo, group_promos, matches_brand, promo_days
+from .models import Deal, Promo, extra_leaflet_urls, group_promos, matches_brand, promo_days
 from .sources import billa, hofer, interspar, leaflet, lidl, mpreis, nearby, pdf_layout, penny, promos as text_promos
 
 _LOGGER = logging.getLogger(__name__)
@@ -61,6 +61,9 @@ _JOB_STORES = {"billa": AI_STORES}
 # HOFER's and INTERSPAR's Christmas catalogs reach 140-185 MB (Dec 2026); far bigger is no leaflet.
 MAX_PDF_BYTES = 300_000_000
 MAX_PAGE_BYTES = 15_000_000
+# Own leaflets come from any https address: a smaller limit, so a hostile PDF cannot hog Home Assistant.
+MAX_CUSTOM_PDF_BYTES = 30_000_000
+MAX_CUSTOM_PDF_PAGES = 80
 
 
 @dataclass
@@ -206,6 +209,9 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             jobs[STORE_HOFER] = self._fetch_hofer()
         if self._extra_leaflets():
             jobs[STORE_CUSTOM] = self._fetch_extra()
+        rejected = extra_leaflet_urls(self.opts.get(CONF_EXTRA_LEAFLETS) or "")[1]
+        if rejected:
+            data.errors["Eigene Flugblätter"] = "Nur https://-Links erlaubt, ignoriert: " + ", ".join(rejected)[:200]
 
         results = await asyncio.gather(*jobs.values(), return_exceptions=True)
         for name, result in zip(jobs, results, strict=True):
@@ -304,7 +310,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
         self._cache["nearby"] = {"key": key, "fetched": dt_util.utcnow().isoformat(), "stores": result}
         return result
 
-    async def _get(self, url: str, *, binary: bool = False) -> str | bytes:
+    async def _get(self, url: str, *, binary: bool = False, limit: int | None = None) -> str | bytes:
         """Download a page or PDF, with a size limit and no https -> http downgrade on redirects."""
         timeout = aiohttp.ClientTimeout(total=REQUEST_TIMEOUT * (16 if binary else 1))
         headers = {
@@ -318,7 +324,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             resp.raise_for_status()
             if url.startswith("https://") and resp.url.scheme != "https":
                 raise UpdateFailed(f"{_where(url)}: Weiterleitung auf unverschlüsselte Adresse abgelehnt")
-            limit = MAX_PDF_BYTES if binary else MAX_PAGE_BYTES
+            limit = limit or (MAX_PDF_BYTES if binary else MAX_PAGE_BYTES)
             length = getattr(resp, "content_length", None) or 0
             if length > limit:
                 raise UpdateFailed(f"{_where(url)}: Datei zu groß ({length} Bytes)")
@@ -450,14 +456,18 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
     def _extra_leaflets(self) -> list[str]:
         raw = self.opts.get(CONF_EXTRA_LEAFLETS) or ""
-        return [u.strip() for u in raw.replace("\n", ",").split(",") if u.strip().startswith("http")]
+        # https only: over plain http anyone on the way could swap the PDF (and steer the AI).
+        return extra_leaflet_urls(raw)[0]
 
     async def _fetch_extra(self) -> list[Deal]:
         deals: list[Deal] = []
         for url in self._extra_leaflets():
             label = url.rsplit("/", 1)[-1][:40]
-            deals.extend(await self._analyse_pdf(STORE_CUSTOM, label, url))
+            deals.extend(await self._analyse_pdf(STORE_CUSTOM, label, url, download=self._custom_pdf))
         return deals
+
+    async def _custom_pdf(self, url: str) -> bytes:
+        return await self._get(url, binary=True, limit=MAX_CUSTOM_PDF_BYTES)
 
     async def _analyse_pdf(
         self, store: str, store_name: str, url: str, download: Any = None
@@ -472,12 +482,13 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             return [Deal(**d) for d in cached["deals"]]
         pdf = await download(url) if download else await self._get(url, binary=True)
         year = dt_util.now().year
-        deals, promos = await self.hass.async_add_executor_job(pdf_layout.parse_all, pdf, store, url, year)
+        max_pages = MAX_CUSTOM_PDF_PAGES if store == STORE_CUSTOM else None
+        deals, promos = await self.hass.async_add_executor_job(pdf_layout.parse_all, pdf, store, url, year, max_pages)
         self._promos[url] = promos
         parser = pdf_layout.VERSION
         ai_entity = self.opts.get(CONF_AI_TASK_ENTITY)
         if not deals and ai_entity:
-            text = await self.hass.async_add_executor_job(leaflet.extract_beer_text, pdf)
+            text = await self.hass.async_add_executor_job(leaflet.extract_beer_text, pdf, max_pages)
             if text:
                 response = await self.hass.services.async_call(
                     "ai_task",
@@ -577,12 +588,14 @@ def _where(url: str) -> str:
 
 
 _MARKUP = re.compile(r"[\[\]()<>*_`#|!~\\]")
+# bare addresses: Home Assistant's Markdown would turn them into links
+_LINK = re.compile(r"\b(?:[a-z][a-z0-9+.-]*://|(?:javascript|data|vbscript|mailto|tel):|www\.)\S*", re.I)
 
 
 def plain(text: str | None, limit: int = 200) -> str:
     """Leaflet text for notifications: no Markdown or HTML (persistent notifications render
     Markdown, so a manipulated PDF could otherwise add links or load outside images)."""
-    text = re.sub(r"\s+", " ", _MARKUP.sub("", text or "")).strip()
+    text = re.sub(r"\s+", " ", _MARKUP.sub("", _LINK.sub("", text or ""))).strip()
     return text if len(text) <= limit else text[: limit - 1].rstrip() + "…"
 
 

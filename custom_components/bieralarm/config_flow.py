@@ -28,6 +28,7 @@ from .const import (
     LIDL_REGIONS,
     STORE_NAMES,
 )
+from .models import extra_leaflet_urls
 
 
 def _schema(values: dict[str, Any]) -> vol.Schema:
@@ -87,6 +88,8 @@ def _validate(user_input: dict[str, Any]) -> dict[str, str]:
     errors: dict[str, str] = {}
     if not user_input.get(CONF_STORES) and not user_input.get(CONF_EXTRA_LEAFLETS):
         errors[CONF_STORES] = "no_stores"
+    if extra_leaflet_urls(user_input.get(CONF_EXTRA_LEAFLETS) or "")[1]:
+        errors[CONF_EXTRA_LEAFLETS] = "https_only"
     return errors
 
 
