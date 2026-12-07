@@ -219,12 +219,16 @@ def test_billa_pdf_layout():
 
 def test_interspar_pdf_layout():
     path = FIXTURES / "interspar_kw47_bier.pdf"
-    deals = {d.title: d for d in pdf_layout.parse(path.read_bytes(), "interspar", "x", 2026)}
+    parsed, promos = pdf_layout.parse_all(path.read_bytes(), "interspar", "x", 2026)
+    deals = {d.title: d for d in parsed}
     assert set(deals) == {"Zipfer Märzen", "Zipfer Urtyp", "Zipfer 0,0% Alkoholfrei", "Kozel Premium Lager"}
     urtyp = deals["Zipfer Urtyp"]
     assert (urtyp.price, urtyp.regular_price, urtyp.volume_l) == (14.3, 28.6, 10.0)
     assert (urtyp.valid_from, urtyp.valid_to) == ("2026-11-19", "2026-11-25")
     assert deals["Kozel Premium Lager"].condition == "Ab 4 dosen je"
+    assert [(promo.title, promo.valid_from, promo.valid_to) for promo in promos] == [
+        ("bis zu 50 % auf Bier", "2026-11-19", "2026-11-25")
+    ]
 
 
 def test_interspar_urls():

@@ -20,7 +20,7 @@ import re
 from ..models import Deal, Promo, looks_like_beer, parse_volume
 from . import promos as text_promos
 
-VERSION = "layout-6"  # bump when the reader changes, so cached leaflets are read again
+VERSION = "layout-7"  # bump when the reader changes, so cached leaflets are read again
 PRICE_MIN_SIZE = 25.0  # font size of the big tile prices
 TEXT_MAX_SIZE = 12.5
 MAX_ABOVE = 190  # how far (pt) the name may sit above its price
@@ -37,9 +37,9 @@ _FOOTNOTE = re.compile(r"(\d)\)$")
 _FOOTNOTE_TEXT = re.compile(r"^(\d)\)\s*(.+)$")
 # 'AM FR. 4.12. & SA. 5.12. WIRD'S NOCH ...': offers on this page only on these days
 _DAYS = re.compile(r"(\d{1,2})\.\s?(\d{1,2})\.?,?\s*(?:&|UND)\s*(?:[A-ZÄÖÜa-zäöü]{2,10}\.?,?\s*)?(\d{1,2})\.\s?(\d{1,2})\.", re.I)
-PROMO_MIN_SIZE = 90.0  # the giant '25' of '25 % auf Bier'
-PROMO_WORD_SIZE = 40.0  # the large 'BIER' next to it
-_PROMO_WORD = re.compile(r"^BIER$", re.I)
+PROMO_MIN_SIZE = 60.0  # the large discount number, e.g. '50' on INTERSPAR pages
+PROMO_WORD_SIZE = 28.0  # the large 'BIER' next to it
+_PROMO_WORD = re.compile(r"^BIER[^\w]*$", re.I)
 _DATES = re.compile(
     r"(\d{1,2})\.\s?(\d{1,2})\.?\s*BIS\s*(?:[A-ZÄÖÜa-zäöü]{2,10}\.?,?\s*)?(\d{1,2})\.\s?(\d{1,2})\.", re.I
 )
@@ -160,7 +160,7 @@ def _page_promos(frags: list[_Frag], store: str, url: str) -> list[Promo]:
         if not 5 <= percent <= 70:
             continue
         word = min(
-            (w for w in words if abs(w.y - big.y) <= big.size * 1.2 and abs(w.x - big.x) <= 350),
+            (w for w in words if abs(w.y - big.y) <= big.size * 2 and abs(w.x - big.x) <= 350),
             key=lambda w: abs(w.y - big.y) + abs(w.x - big.x),
             default=None,
         )

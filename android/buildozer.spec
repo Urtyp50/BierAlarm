@@ -5,7 +5,7 @@ package.domain = io.github.urtyp50
 source.dir = .
 source.include_exts = py,png,ttf
 source.exclude_dirs = bin,.buildozer,__pycache__
-version = 0.13.7
+version = 0.13.8
 requirements = python3,kivy==2.3.0,pypdf==6.21.4,certifi,tzdata,plyer
 orientation = portrait
 fullscreen = 0
