@@ -235,7 +235,9 @@ def looks_like_beer(*texts: str | None) -> bool:
     blob = " ".join(t for t in texts if t).lower()
     if re.search(
         r"brot|mehl|backofen|waschmittel|chips|gebäck|semmel|käse|senf|essig|wurst|gulasch|ciabatta"
-        r"|gebacken|lagernd|lagerung|kaiserschmarr|kaisersemmel|knorr|suppe|teller",
+        r"|gebacken|lagernd|lagerung|kaiserschmarr|kaisersemmel|knorr|suppe|teller"
+        # food cooked with beer and things named after a brewery town ('Schladminger Wollsocken')
+        r"|fisch|fleisch|bierteig|salzkruste|aquakultur|filet|socke|strumpf|wolle|textil|pullover|shirt",
         blob,
     ):
         return False
@@ -245,6 +247,7 @@ def looks_like_beer(*texts: str | None) -> bool:
 def _norm(text: str) -> str:
     """Lowercase without accents, so 'Gösser' == 'Gosser' and 'Weißbier' == 'Weissbier'."""
     text = unicodedata.normalize("NFKD", text.lower().replace("ß", "ss"))
+    text = re.sub(r"(\d)\.(\d)", r"\1,\2", text)  # '0.0%' == '0,0%'
     return "".join(c for c in text if not unicodedata.combining(c))
 
 
@@ -344,3 +347,33 @@ def page_url(url: str | None, page: int | None) -> str | None:
     if parts.path.lower().endswith(".pdf"):
         return f"{base}#page={page}"
     return url
+
+
+# where the package starts in a title: '6x 0,5 Liter', '0,33 Liter', 'Tray', 'Kiste', '(…)'
+_PACKAGE = re.compile(
+    r"\s(?:\d+\s*[x×]\s*\d|\d+(?:[.,]\d+)?\s*(?:l|liter|ml|cl)\b|tray|kiste|träger|dose|flasche|pkg|packung|\()",
+    re.I,
+)
+
+
+def beer_name(title: str) -> str:
+    """'Stiegl Radler Zitrone 6x 0,5 Liter' -> 'Stiegl Radler Zitrone' (at most 4 words)."""
+    m = _PACKAGE.search(title)
+    name = title[: m.start()] if m else title
+    return " ".join(name.split()[:4]).strip(" ,.;:-–²³*")
+
+
+def extra_beers(deals: list[Deal], known: list[str]) -> list[str]:
+    """Beers on offer that no entry of the fixed list covers ('Gambrinus Bier', 'Desperados Tequilabeer').
+
+    They get an entry too, so every beer in the list can be hidden or chosen for the alarm.
+    """
+    names: dict[str, str] = {}
+    lower = {k.lower() for k in known}
+    for deal in deals:
+        if matches_brand(deal, known):
+            continue
+        name = beer_name(deal.title)
+        if len(name) >= 3 and name.lower() not in lower:
+            names.setdefault(_norm(name), name)
+    return sorted(names.values(), key=str.lower)

@@ -20,7 +20,7 @@ import re
 from ..models import Deal, Promo, brand_in, looks_like_beer, page_url, parse_volume
 from . import promos as text_promos
 
-VERSION = "layout-6"  # bump when the reader changes, so cached leaflets are read again
+VERSION = "layout-7"  # bump when the reader changes, so cached leaflets are read again
 PRICE_MIN_SIZE = 25.0  # font size of the big tile prices
 TEXT_MAX_SIZE = 12.5
 MAX_ABOVE = 190  # how far (pt) the name may sit above its price
