@@ -1,5 +1,5 @@
 /* BierAlarm service worker: the app works offline with the last loaded deals. */
-const VERSION = "bieralarm-0.13.12";  // same number as the integration and the apps
+const VERSION = "bieralarm-0.13.13";  // same number as the integration and the apps
 const SHELL = [
   "./", "index.html", "app.js", "bieralarm-card.js", "manifest.webmanifest",
   "icons/icon-192.png", "icons/icon-512.png", "icons/apple-touch-icon.png",

@@ -94,11 +94,11 @@ Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlar
 2. Mit [AltStore](https://altstore.io), [SideStore](https://sidestore.io) oder [Sideloadly](https://sideloadly.io) und deiner Apple-ID aufs iPhone bringen. Die `.ipa` ist unsigniert, das jeweilige Programm signiert sie mit deiner Apple-ID.
 3. Einmal den Entwicklermodus einschalten (siehe oben) und die App öffnen. Beim ersten Start fragt sie nach dem Standort und nach Mitteilungen.
 
-Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` baut daraus die iPhone-App. GitHub Actions baut die `.ipa` bei einem Tag `ios-v…` (`ios.yml`) und die `.apk` bei einem Tag `android-v…` (`android.yml`) und legt sie als Vorabversion unter Releases ab.
+Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` baut daraus die iPhone-App. GitHub Actions baut die `.ipa` bei einem Tag `ios-v…` (`ios.yml`) und die `.apk` bei einem Tag `android-v…` (`android.yml`) und legt sie als Vorabversion unter Releases ab. Die `.apk` ist ab 0.13.13 mit einem festen Schlüssel signiert, neue Versionen installieren sich also über die alte. Beim Wechsel von einer älteren Version die App einmal deinstallieren.
 
 ## Versionen
 
-Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.12**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.13**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 
