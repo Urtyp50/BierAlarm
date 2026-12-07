@@ -6,7 +6,8 @@ const SHELL = [
 ];
 
 self.addEventListener("install", (event) => {
-  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL)).then(() => self.skipWaiting()));
+  // cache: "reload" skips the browser's HTTP cache, which may still hold the old files for ten minutes
+  event.waitUntil(caches.open(VERSION).then((c) => c.addAll(SHELL.map((u) => new Request(u, { cache: "reload" })))).then(() => self.skipWaiting()));
 });
 
 self.addEventListener("activate", (event) => {
@@ -35,7 +36,8 @@ self.addEventListener("fetch", (event) => {
     // app files and the icon font: cache first, refresh in the background
     event.respondWith(
       caches.match(event.request).then((hit) => {
-        const net = fetch(event.request).then((resp) => {
+        // own files by URL: a page request cannot be copied with options
+        const net = (own ? fetch(event.request.url, { cache: "no-cache" }) : fetch(event.request)).then((resp) => {
           if (resp.ok) { const copy = resp.clone(); caches.open(VERSION).then((c) => c.put(event.request, copy)); }
           return resp;
         }).catch(() => hit);

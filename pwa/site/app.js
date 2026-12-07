@@ -307,7 +307,14 @@ function render() {
 }
 
 async function start() {
-  if ("serviceWorker" in navigator) navigator.serviceWorker.register("sw.js").catch(() => {});
+  if ("serviceWorker" in navigator) {
+    // a new version takes over: reload once so the new files show at once, not only at the next start
+    if (navigator.serviceWorker.controller) {
+      let reloaded = false;
+      navigator.serviceWorker.addEventListener("controllerchange", () => { if (!reloaded) { reloaded = true; location.reload(); } });
+    }
+    navigator.serviceWorker.register("sw.js", { updateViaCache: "none" }).catch(() => {});
+  }
   await loadRegions();
   if (S.region) { await loadData(); showRegions(); render(); }  // the last region at once, the position may change it
   if (!S.region || !S.regionManual) {
