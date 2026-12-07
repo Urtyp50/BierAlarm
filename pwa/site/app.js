@@ -36,7 +36,8 @@ let DATA = null;
 let REGIONS = [];
 
 // ------------------------------------------------------------ beer matching
-const norm = (t) => String(t || "").toLowerCase().replace(/ß/g, "ss").normalize("NFKD").replace(/[̀-ͯ]/g, "");
+const norm = (t) => String(t || "").toLowerCase().replace(/ß/g, "ss").replace(/(\d)\.(\d)/g, "$1,$2")  // '0.0%' == '0,0%'
+  .normalize("NFKD").replace(/[̀-ͯ]/g, "");
 function matchesBrand(deal, brands) {
   const hay = norm(`${deal.brand || ""} ${deal.name || deal.title}`);
   return brands.some((b) => { const w = norm(b).split(/\s+/).filter(Boolean); return w.length && w.every((x) => hay.includes(x)); });
@@ -213,9 +214,10 @@ function buildHass() {
   list.push(entity("select.bieralarm_store_filter", "store_filter", S.store, { options }));
   list.push(entity("number.bieralarm_radius", "radius", S.home ? S.radius : 0, {}));
   list.push(entity("number.bieralarm_alarm_below_crate_price", "crate_limit", S.limit, {}));
-  const known = DATA ? DATA.beers : [];
-  const beers = [...known];
-  [...S.favorites, ...S.excluded].forEach((f) => { if (!beers.some((b) => norm(b) === norm(f))) beers.push(f); });
+  // the fixed list, own entries and every other beer on offer ('Gambrinus Bier'), so each can be hidden
+  const beers = [...(DATA ? DATA.beers : [])];
+  [...S.favorites, ...S.excluded, ...((DATA && DATA.extra_beers) || [])]
+    .forEach((f) => { if (!beers.some((b) => norm(b) === norm(f))) beers.push(f); });
   beers.forEach((beer, i) => {
     const [brand, ...rest] = beer.split(" ");
     const on = S.favorites.some((f) => norm(f) === norm(beer));

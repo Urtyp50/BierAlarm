@@ -91,7 +91,8 @@ def _reload_relevant(coordinator: BierAlarmCoordinator) -> tuple:
         for k, v in coordinator.opts.items()
         if k not in (CONF_FAVORITE_BRANDS, CONF_EXCLUDED_BEERS, CONF_MAX_PRICE_PER_LITER)
     }
-    return (sorted(opts.items(), key=str), coordinator.brand_names)
+    # the beer switches follow favourites, hidden and offered beers by themselves (switch.py)
+    return tuple(sorted(opts.items(), key=str))
 
 
 async def _async_reload(hass: HomeAssistant, entry: BierAlarmConfigEntry) -> None:

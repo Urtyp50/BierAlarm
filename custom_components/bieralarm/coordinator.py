@@ -18,7 +18,7 @@ from homeassistant.core import HomeAssistant
 from homeassistant.helpers.aiohttp_client import async_get_clientsession
 from homeassistant.helpers.storage import Store
 from homeassistant.helpers.update_coordinator import DataUpdateCoordinator, UpdateFailed
-from homeassistant.util import dt as dt_util
+from homeassistant.util import dt as dt_util, slugify
 
 from .const import (
     AI_STORES,
@@ -52,7 +52,7 @@ from .const import (
     UPDATE_INTERVAL,
     USER_AGENT,
 )
-from .models import Deal, Promo, extra_leaflet_urls, group_promos, matches_brand, promo_days
+from .models import Deal, Promo, extra_beers, extra_leaflet_urls, group_promos, matches_brand, promo_days
 from .sources import billa, hofer, interspar, leaflet, lidl, mpreis, nearby, pdf_layout, penny, promos as text_promos
 
 _LOGGER = logging.getLogger(__name__)
@@ -116,10 +116,13 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
     @property
     def brand_names(self) -> list[str]:
-        """Beers that get a switch: the fixed list plus any typed favourite or hidden beer."""
+        """Beers that get a switch: the fixed list, typed favourites and hidden beers,
+        and every other beer on offer ('Gambrinus Bier'), so each one can be hidden."""
         names = list(BEERS)
-        for beer in self.favorite_brands + self.excluded_beers:
-            if beer.lower() not in {n.lower() for n in names}:
+        seen = {slugify(n) for n in names}
+        for beer in self.favorite_brands + self.excluded_beers + extra_beers(self._all_deals, BEERS):
+            if slugify(beer) not in seen:  # one switch per entity id
+                seen.add(slugify(beer))
                 names.append(beer)
         return names
 

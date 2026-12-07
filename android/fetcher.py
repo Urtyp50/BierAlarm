@@ -28,7 +28,7 @@ from bieralarm.const import (
     STORE_PENNY,
     USER_AGENT,
 )
-from bieralarm.models import Deal, Promo, group_promos, matches_brand, promo_days
+from bieralarm.models import Deal, Promo, extra_beers, group_promos, matches_brand, promo_days
 from bieralarm.sources import billa, hofer, interspar, lidl, mpreis, nearby, pdf_layout, penny
 from bieralarm.sources import promos as text_promos
 
@@ -196,9 +196,9 @@ class Fetcher:
 
     @property
     def beer_names(self) -> list[str]:
-        """Known beers plus the user's own entries (like the switches in Home Assistant)."""
+        """Known beers, the user's own entries and every other beer on offer (like the switches in Home Assistant)."""
         names = list(BEERS)
-        for beer in self.favorites + self.excluded:
+        for beer in self.favorites + self.excluded + extra_beers(self.cached_deals(), BEERS):
             if beer.lower() not in {n.lower() for n in names}:
                 names.append(beer)
         return names

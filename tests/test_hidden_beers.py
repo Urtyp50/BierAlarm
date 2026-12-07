@@ -37,3 +37,30 @@ def test_typed_hidden_beer_keeps_its_entry(tmp_path):
     fetcher.set_excluded("Gambrinus", True)
     assert fetcher.beer_names[-1] == "Gambrinus"
     assert fetcher.visible([_deal("Gambrinus Bier", 9.0)]) == []
+
+
+def test_other_beers_on_offer_get_an_entry():
+    from bieralarm.const import BEERS
+    from bieralarm.models import beer_name, extra_beers
+
+    assert beer_name("Stiegl Radler Zitrone naturtrüb 6x 0,5 Liter") == "Stiegl Radler Zitrone naturtrüb"
+    assert beer_name("Stiegl 0,0% Tray 6x 0,5 Liter") == "Stiegl 0,0%"
+    assert beer_name("Zwettler Stiftsbräu²") == "Zwettler Stiftsbräu"
+    deals = [Deal(store="penny", name=n) for n in (
+        "Gambrinus Bier", "Zipfer Urtyp", "Stiegl 0,0% Tray 6x 0,5 Liter", "Stiegl 0.0% 0,5 Liter",
+    )]
+    assert extra_beers(deals, BEERS) == ["Gambrinus Bier", "Stiegl 0,0%"]  # Zipfer Urtyp is in the list
+
+
+def test_hiding_matches_both_decimal_marks(tmp_path):
+    fetcher = Fetcher(str(tmp_path))
+    fetcher.set_excluded("Stiegl 0,0%", True)
+    assert fetcher.visible([_deal("Stiegl 0.0% 0,5 Liter", 9.0)]) == []
+
+
+def test_fish_and_socks_are_no_beer():
+    from bieralarm.models import looks_like_beer
+
+    assert not looks_like_beer("Aus Aquakultur Österreich. Speisefisch, köstlich in Bierteig oder Salzkruste")
+    assert not looks_like_beer("SOX by GIULIA Schladminger Erwachsenen-Wollsocken in Geschenkpackung")
+    assert looks_like_beer("Schladminger Märzen")

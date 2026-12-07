@@ -68,7 +68,7 @@ Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlar
 - billigste 20er-Kiste, Literpreis und Märkte auf einen Blick
 - Umkreis-Karte mit den Filialen in der Nähe: Startpunkt ist der aktuelle Standort des Handys (nach Freigabe), sonst eine Adresse oder PLZ aus den Einstellungen; − / + für den Radius
 - Suche und Markt-Filter, alle Aktionen mit Preis pro 20er-Kiste, Entfernung und Preisbalken
-- „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste; aufgeklappt hat jede Sorte die Checkbox „ausblenden“ (dann nicht in der Liste und kein Alarm)
+- „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste; aufgeklappt hat jede Sorte die Checkbox „ausblenden“ (dann nicht in der Liste und kein Alarm); Biere in Aktion, die nicht in der Sortenliste stehen (z. B. Gambrinus), bekommen automatisch einen eigenen Eintrag
 - Banner für Rabatte auf alle Biere („bis zu 25 % auf Bier“) und auf alle Biere einer Marke („bis zu 50 % auf alle Zipfer-Biere“); Antippen öffnet die Flugblatt-Seite
 - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
 
@@ -98,7 +98,7 @@ Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` ba
 
 ## Versionen
 
-Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.11**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.12**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 

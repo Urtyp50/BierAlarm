@@ -21,6 +21,7 @@ sys.path.insert(0, os.path.join(HERE, "..", "android"))
 
 from fetcher import ALL_STORES, Fetcher, store_name  # noqa: E402
 from bieralarm.const import BEERS, BILLA_REGIONS  # noqa: E402
+from bieralarm.models import extra_beers  # noqa: E402
 
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
@@ -62,6 +63,7 @@ def build(out_dir: str, cache_dir: str) -> dict:
             "deals": [{**d.as_dict(), "store_id": d.store, "store": store_name(d.store)} for d in deals],
             "promos": [{**p.as_dict(), "store_id": p.store, "store": store_name(p.store)} for p in fetcher.promos()],
             "beers": BEERS,
+            "extra_beers": extra_beers(deals, BEERS),  # other beers on offer: they can be hidden too
             "images": images,
         }
         with open(os.path.join(out_dir, f"{slug(region)}.json"), "w", encoding="utf-8") as f:

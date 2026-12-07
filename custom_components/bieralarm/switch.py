@@ -7,7 +7,7 @@ from typing import Any
 
 from homeassistant.components.switch import SwitchEntity
 from homeassistant.const import EntityCategory
-from homeassistant.core import HomeAssistant
+from homeassistant.core import HomeAssistant, callback
 from homeassistant.helpers import entity_registry as er
 from homeassistant.helpers.entity_platform import AddConfigEntryEntitiesCallback
 from homeassistant.util import slugify
@@ -24,16 +24,29 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    switches: list[SwitchEntity] = [BrandSwitch(coordinator, beer) for beer in coordinator.brand_names]
-    switches += [ExcludeSwitch(coordinator, beer) for beer in coordinator.brand_names]
-    # Drop switches of beers that are no longer offered (e.g. the old per-brand ones).
     registry = er.async_get(hass)
-    wanted = {s.unique_id for s in switches}
     prefixes = (f"{entry.entry_id}_brand_", f"{entry.entry_id}_exclude_")
-    for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if reg.domain == "switch" and reg.unique_id.startswith(prefixes) and reg.unique_id not in wanted:
-            registry.async_remove(reg.entity_id)
-    async_add_entities(switches)
+    added: set[str] = set()
+
+    @callback
+    def sync() -> None:
+        """Switches follow the beer list: new beers on offer ('Gambrinus Bier') get theirs,
+        beers no longer offered, chosen or hidden lose them. No reload needed."""
+        switches: list[SwitchEntity] = []
+        for beer in coordinator.brand_names:
+            switches += [BrandSwitch(coordinator, beer), ExcludeSwitch(coordinator, beer)]
+        wanted = {s.unique_id for s in switches}
+        for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
+            if reg.domain == "switch" and reg.unique_id.startswith(prefixes) and reg.unique_id not in wanted:
+                registry.async_remove(reg.entity_id)
+        added.intersection_update(wanted)
+        new = [s for s in switches if s.unique_id not in added]
+        added.update(s.unique_id for s in new)
+        if new:
+            async_add_entities(new)
+
+    sync()
+    entry.async_on_unload(coordinator.async_add_listener(sync))
 
 
 class BrandSwitch(BierAlarmEntity, SwitchEntity):
