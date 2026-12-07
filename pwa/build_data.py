@@ -53,7 +53,12 @@ def build(out_dir: str, cache_dir: str) -> dict:
             stores=list(ALL_STORES), region=region, lidl_region=LIDL_REGION[region],
             radius_km=0, home=None, use_location=False, favorites="", max_crate_price=0,
         )
+        # A store that fails keeps its last deals: those of this region, not of the region read before.
+        last = fetcher.cache.setdefault("by_region", {}).get(region) or {}
+        fetcher.cache["deals"], fetcher.cache["promos"] = last.get("deals", []), last.get("promos", [])
         deals, errors, _new = fetcher.refresh()
+        fetcher.cache["by_region"][region] = {"deals": fetcher.cache["deals"], "promos": fetcher.cache["promos"]}
+        fetcher._save(fetcher.cache_path, fetcher.cache)
         images = {beer: fetcher.beer_image(beer) for beer in BEERS if fetcher.beer_image(beer)}
         data = {
             "region": region,

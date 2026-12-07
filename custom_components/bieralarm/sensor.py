@@ -80,6 +80,7 @@ class DealCountSensor(_Base):
                     "condition": d.condition,
                     "discount_percent": d.discount_percent,
                     "valid_to": d.valid_to,
+                    "url": d.url,  # a tap in the card opens the leaflet page
                     "distance_km": self.coordinator.distance(d.store),
                     "match": d.id in matches,
                     "favorite": self.coordinator.is_favorite(d),

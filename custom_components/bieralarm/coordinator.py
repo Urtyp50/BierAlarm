@@ -407,7 +407,8 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
         region = self.opts.get(CONF_BILLA_REGION, DEFAULT_BILLA_REGION)
         for flipbook in interspar.flipbook_urls(region, dt_util.now().date()):
             if flipbook in self._cache["leaflets"]:
-                return await self._analyse_pdf(STORE_INTERSPAR, "INTERSPAR", flipbook)
+                # the flip book page is no PDF: a new reader version must download the PDF again
+                return await self._analyse_pdf(STORE_INTERSPAR, "INTERSPAR", flipbook, download=self._interspar_pdf)
             try:
                 await self._get(flipbook)
             except aiohttp.ClientResponseError as err:

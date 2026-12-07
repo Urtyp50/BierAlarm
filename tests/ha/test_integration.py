@@ -90,11 +90,16 @@ async def test_interspar_pdf_download(hass: HomeAssistant, aioclient_mock) -> No
         data = entry.runtime_data.data
         assert not data.errors
         urtyp = next(d for d in data.deals if d.title == "Zipfer Urtyp")
-        assert (urtyp.store, urtyp.price, urtyp.url) == ("interspar", 14.3, flipbooks[0])
+        assert (urtyp.store, urtyp.price, urtyp.url) == ("interspar", 14.3, flipbooks[0] + "?page=1")  # opens the page
         assert urtyp.id in data.matches
         calls = aioclient_mock.call_count
         await entry.runtime_data.async_refresh()  # cached per flip book, nothing downloaded again
         assert aioclient_mock.call_count == calls
+        # a new reader version reads the leaflet again: the PDF, not the flip book page
+        entry.runtime_data._cache["leaflets"][flipbooks[0]]["parser"] = "layout-old"
+        await entry.runtime_data.async_refresh()
+        assert not entry.runtime_data.data.errors
+        assert any(d.title == "Zipfer Urtyp" for d in entry.runtime_data.data.deals)
 
 
 async def test_hofer_catalog(hass: HomeAssistant, aioclient_mock) -> None:
@@ -116,7 +121,7 @@ async def test_hofer_catalog(hass: HomeAssistant, aioclient_mock) -> None:
         data = entry.runtime_data.data
         assert not data.errors
         crate = next(d for d in data.deals if d.price == 13.8)
-        assert (crate.store, crate.title, crate.url) == ("hofer", "Gösser Märzen", next_week)
+        assert (crate.store, crate.title, crate.url) == ("hofer", "Gösser Märzen", next_week + "page/1")  # opens the page
         assert crate.id in data.matches
         calls = aioclient_mock.call_count
         await entry.runtime_data.async_refresh()  # both catalogs are cached
