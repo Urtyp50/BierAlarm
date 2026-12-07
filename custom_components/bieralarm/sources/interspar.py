@@ -9,7 +9,10 @@ from __future__ import annotations
 from datetime import date, timedelta
 
 BASE = "https://flugblatt.interspar.at"
-NO_OWN_LEAFLET = {"burgenland": "wien"}  # Burgenland gets the Vienna leaflet
+NO_OWN_LEAFLET = {
+    "burgenland": "wien",
+    "niederoesterreich": "wien",
+}  # These regions use the Vienna INTERSPAR leaflet.
 
 
 def region_slug(region: str) -> str:

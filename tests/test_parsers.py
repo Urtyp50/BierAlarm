@@ -237,6 +237,7 @@ def test_interspar_urls():
         "https://flugblatt.interspar.at/oberoesterreich/oberoesterreich_kw46/",
     ]
     assert interspar.region_slug("Burgenland") == "wien"
+    assert interspar.region_slug("Niederösterreich") == "wien"
 
 
 def test_hofer_catalog():
