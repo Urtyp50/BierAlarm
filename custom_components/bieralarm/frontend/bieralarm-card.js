@@ -304,10 +304,10 @@ class BierAlarmCard extends HTMLElement {
       rv: $("rv"), rm: $("rm"), rp: $("rp"), lv: $("lv"), lm: $("lm"), lp: $("lp"), ltx: $("ltx"), secD: $("secD"), tDi: $("tDi"),
       secP: $("secP"), promos: $("promos") };
     $("ic").addEventListener("click", () => this._more(C.deals));
-    try { this._open = localStorage.getItem("bieralarm-card-open") === "1"; } catch (e) { this._open = false; }
+    try { this._showAll = localStorage.getItem("bieralarm-card-open") === "1"; } catch (e) { this._showAll = false; }
     const flip = () => {
-      this._open = !this._open;
-      try { localStorage.setItem("bieralarm-card-open", this._open ? "1" : "0"); } catch (e) { /* private mode */ }
+      this._showAll = !this._showAll;
+      try { localStorage.setItem("bieralarm-card-open", this._showAll ? "1" : "0"); } catch (e) { /* private mode */ }
       this._render();
     };
     $("tB").addEventListener("click", flip);
@@ -630,14 +630,14 @@ class BierAlarmCard extends HTMLElement {
     E.lB.textContent = (on ? on + (on === 1 ? " Sorte" : " Sorten") : "nichts gewählt") + (off ? " · " + off + " ausgeblendet" : "");
     // Collapsed: only the active types. Open: every type, grouped by brand.
     const groups = [];
-    beers.filter((b) => this._open || (b.state === "on" && !hidden(b))).forEach((b) => {
+    beers.filter((b) => this._showAll || (b.state === "on" && !hidden(b))).forEach((b) => {
       const brand = b.attributes.brand || (b.attributes.beer || "").split(" ")[0] || "?";
       let g = groups.find((x) => x.brand === brand);
       if (!g) { g = { brand, items: [] }; groups.push(g); }
       g.items.push(b);
     });
-    E.tB.classList.toggle("open", !!this._open);
-    E.bB.textContent = this._open ? "Nur aktive zeigen" : "Alle " + beers.length + " Sorten zeigen";
+    E.tB.classList.toggle("open", !!this._showAll);
+    E.bB.textContent = this._showAll ? "Nur aktive zeigen" : "Alle " + beers.length + " Sorten zeigen";
     E.bB.classList.toggle("hide", !beers.length);
     const gsig = groups.map((g) => g.brand + ":" + g.items.map((b) => b.entity_id).join(",")).join(";");
     if (E.brands._sig !== gsig) {
@@ -659,7 +659,7 @@ class BierAlarmCard extends HTMLElement {
           sub: gone ? "" : b.attributes.deals ? b.attributes.deals + " in Aktion" : "",
           on: b.state === "on" && !gone, off: gone, disabled: b.state === "unavailable" || gone,
           click: () => this._hass.callService("switch", "toggle", { entity_id: b.entity_id }),
-          ex: this._open && h ? { on: gone, disabled: h.state === "unavailable",
+          ex: this._showAll && h ? { on: gone, disabled: h.state === "unavailable",
             click: () => this._hass.callService("switch", "toggle", { entity_id: h.entity_id }) } : null,
         };
       }));
