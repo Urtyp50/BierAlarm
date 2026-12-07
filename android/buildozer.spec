@@ -17,6 +17,8 @@ android.api = 34
 android.minapi = 24
 android.archs = arm64-v8a, armeabi-v7a
 android.accept_sdk_license = True
+# release build (not debuggable); GitHub signs it afterwards with the fixed BierAlarm key
+android.release_artifact = apk
 android.allow_backup = True
 p4a.branch = v2024.01.21
 

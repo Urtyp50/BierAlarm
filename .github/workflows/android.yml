@@ -44,7 +44,8 @@ jobs:
         working-directory: android
         run: |
           # 'yes' answers the SDK licence questions; it ends with SIGPIPE, so check the APK instead of the exit code
-          yes | buildozer -v android debug 2>&1 | tee build.log || true
+          # unsigned release build: the signing key never reaches this job (buildozer, SDK, pip)
+          yes | buildozer -v android release 2>&1 | tee build.log || true
           ls -la bin/*.apk
 
       - name: Fehler als Hinweis zeigen
@@ -64,21 +65,58 @@ jobs:
 
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
+          name: BierAlarm-apk-unsigned
+          path: dist/*.apk
+
+  # Signing in its own job: only here the key is available, and only GitHub's own tools run.
+  # Always the same key, so a new version installs over the old one (settings stay).
+  sign:
+    needs: apk
+    runs-on: ubuntu-latest
+    permissions: {}
+    steps:
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
+        with:
+          name: BierAlarm-apk-unsigned
+          path: unsigned
+
+      - name: APK signieren
+        env:
+          KEYSTORE_B64: ${{ secrets.ANDROID_KEYSTORE_B64 }}
+          KEYSTORE_PASSWORD: ${{ secrets.ANDROID_KEYSTORE_PASSWORD }}
+        run: |
+          [ -n "$KEYSTORE_B64" ] || { echo "::error::Secret ANDROID_KEYSTORE_B64 fehlt"; exit 1; }
+          TOOLS="$(ls -d "$ANDROID_HOME"/build-tools/* | sort -V | tail -n 1)"
+          KS="$RUNNER_TEMP/release.keystore"
+          echo "$KEYSTORE_B64" | base64 -d > "$KS"
+          mkdir -p dist
+          for apk in unsigned/*.apk; do
+            out="dist/$(basename "$apk")"
+            "$TOOLS/zipalign" -p -f 4 "$apk" "$RUNNER_TEMP/aligned.apk"
+            "$TOOLS/apksigner" sign --ks "$KS" --ks-key-alias bieralarm \
+              --ks-pass env:KEYSTORE_PASSWORD --key-pass env:KEYSTORE_PASSWORD \
+              --out "$out" "$RUNNER_TEMP/aligned.apk"
+            "$TOOLS/apksigner" verify --print-certs "$out" | grep -i "SHA-256"
+          done
+          rm -f "$KS"
+
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
+        with:
           name: BierAlarm-apk
           path: dist/*.apk
 
   # Separate job: only this one gets write access, the build (buildozer, SDK, pip) never sees it.
   release:
     if: startsWith(github.ref, 'refs/tags/android-v')
-    needs: apk
+    needs: sign
     runs-on: ubuntu-latest
     permissions:
       contents: write
     steps:
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
         with:
+          name: BierAlarm-apk
           path: dist
-          merge-multiple: true
 
       - name: Release
         uses: softprops/action-gh-release@8a0cd651e5b2365bd640854a3fa5dfc70e4875f3 # v3.0.4
@@ -95,5 +133,7 @@ jobs:
             - Suche und Filter nach Markt, alle Aktionen mit Preis pro 20er-Kiste
             - „Benachrichtigen bei“: Sorten antippen, Preis-Alarm für jede Kiste
             - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
+
+            > **Einmalig beim Wechsel auf 0.13.13 oder neuer:** die alte BierAlarm-App vorher deinstallieren (sie war mit einem anderen Schlüssel signiert). Danach lassen sich neue Versionen einfach drüber installieren, die Einstellungen bleiben.
 
             **Installieren:** `BierAlarm-….apk` am Handy herunterladen und öffnen. Android fragt einmal, ob der Browser Apps installieren darf („Unbekannte Apps installieren“).
