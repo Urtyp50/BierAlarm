@@ -15,11 +15,11 @@ from datetime import date, timedelta
 import io
 import re
 
-from ..models import Deal, Promo, looks_like_beer, parse_alcohol, parse_volume
+from ..models import Deal, Promo, looks_like_beer, page_url, parse_alcohol, parse_volume
 from . import promos as text_promos
-from .pdf_layout import VERSION as LAYOUT_VERSION, _Frag, _fragments, _page_promos, page_text
+from .pdf_layout import VERSION as LAYOUT_VERSION, _brand_promos, _Frag, _fragments, _page_promos, drop_teasers, page_text
 
-VERSION = f"hofer-3/{LAYOUT_VERSION}"
+VERSION = f"hofer-4/{LAYOUT_VERSION}"
 BASE = "https://katalog.hofer.at"
 
 _PDF = re.compile(r'https://view\.publitas\.com/[^"\'\s<>]+?/pdfs/[^"\'\s<>]+?\.pdf[^"\'\s<>]*')
@@ -83,16 +83,19 @@ def parse_all(pdf_bytes: bytes, url: str, year: int, pages: list[int] | None = N
     for index in wanted:
         if 0 <= index < len(reader.pages):
             frags = _fragments(reader.pages[index])
-            for deal in _page_deals(frags, url, year):
+            link = page_url(url, index + 1)  # tapping an offer opens the catalog on this page
+            for deal in _page_deals(frags, link, year):
                 old = deals.get(deal.id)
                 if old is None or _detail(deal) > _detail(old):  # the cover repeats offers in short
                     deals[deal.id] = deal
             start, end = _validity(frags, year)
-            for promo in _page_promos(frags, "hofer", url) + text_promos.find(page_text(frags), "hofer", url, year, start, end):
+            found = (_page_promos(frags, "hofer", link) + _brand_promos(frags, "hofer", link)
+                     + text_promos.find(page_text(frags), "hofer", link, year, start, end))
+            for promo in found:
                 promo.valid_from = promo.valid_from or start
                 promo.valid_to = promo.valid_to or end
                 promos.setdefault(promo.id, promo)
-    return list(deals.values()), list(promos.values())
+    return list(deals.values()), drop_teasers(list(promos.values()))
 
 
 def text_discounts(spreads: list, url: str, year: int) -> list[Promo]:
@@ -100,7 +103,8 @@ def text_discounts(spreads: list, url: str, year: int) -> list[Promo]:
     found: dict[str, Promo] = {}
     for spread in spreads or []:
         for page in spread.get("pages", []):
-            for promo in text_promos.find(page.get("text") or "", "hofer", url, year):
+            link = page_url(url, int(page.get("number") or 0))
+            for promo in text_promos.find(page.get("text") or "", "hofer", link, year):
                 found.setdefault(promo.id, promo)
     return list(found.values())
 

@@ -17,10 +17,10 @@ from datetime import date
 import io
 import re
 
-from ..models import Deal, Promo, looks_like_beer, parse_volume
+from ..models import Deal, Promo, brand_in, looks_like_beer, page_url, parse_volume
 from . import promos as text_promos
 
-VERSION = "layout-5"  # bump when the reader changes, so cached leaflets are read again
+VERSION = "layout-6"  # bump when the reader changes, so cached leaflets are read again
 PRICE_MIN_SIZE = 25.0  # font size of the big tile prices
 TEXT_MAX_SIZE = 12.5
 MAX_ABOVE = 190  # how far (pt) the name may sit above its price
@@ -40,6 +40,12 @@ _DAYS = re.compile(r"(\d{1,2})\.\s?(\d{1,2})\.?,?\s*(?:&|UND)\s*(?:[A-ZÄÖÜa-z
 PROMO_MIN_SIZE = 90.0  # the giant '25' of '25 % auf Bier'
 PROMO_WORD_SIZE = 40.0  # the large 'BIER' next to it
 _PROMO_WORD = re.compile(r"^BIER$", re.I)
+# 'bis zu -50 % auf ALLE [logo]-Biere°': the brand is a picture, only '-Biere' is text
+_BRAND_BOX = re.compile(r"^(?P<brand>.*?)[-–−]\s*Biere?\W*$", re.I)
+BRAND_BOX_SIZE = 18.0  # '-Biere°' is large (≈30 pt)
+BRAND_NUMBER_SIZE = 40.0  # the '50' above it (≈80 pt)
+BRAND_MAX_DIST = 450  # how far (pt) the brand's own offers may be from the box
+UNKNOWN_BRAND = "alle Biere einer Marke"
 _DATES = re.compile(
     r"(\d{1,2})\.\s?(\d{1,2})\.?\s*BIS\s*(?:[A-ZÄÖÜa-zäöü]{2,10}\.?,?\s*)?(\d{1,2})\.\s?(\d{1,2})\.", re.I
 )
@@ -105,21 +111,30 @@ def parse_all(
         valid_from, valid_to = _validity([t for frags in pages for t in _texts(frags)], year)
     deals: dict[str, Deal] = {}
     promos: dict[str, Promo] = {}
-    for frags in pages:
+    for number, frags in enumerate(pages, start=1):
+        link = page_url(url, number)  # tapping an offer opens the leaflet on this page
         page_from, page_to = _days(frags, year) or _validity(_texts(frags), year)
-        for deal in _page_deals(frags, store, url):
+        for deal in _page_deals(frags, store, link):
             weekdays = deal.extra.get("days") == "weekdays"  # 'DO, MO – MI' price: the whole leaflet week
             deal.valid_from = valid_from if weekdays else page_from or valid_from
             deal.valid_to = valid_to if weekdays else page_to or valid_to
             deals[deal.id] = deal
-        for promo in _page_promos(frags, store, url):
+        for promo in _page_promos(frags, store, link) + _brand_promos(frags, store, link):
             promo.valid_from = page_from or valid_from
             promo.valid_to = page_to or valid_to
             promos.setdefault(promo.id, promo)
         # '25 % auf alle Biere' written as text (days from the text nearby, else the page)
-        for promo in text_promos.find(page_text(frags), store, url, year, page_from or valid_from, page_to or valid_to):
+        for promo in text_promos.find(page_text(frags), store, link, year, page_from or valid_from, page_to or valid_to):
             promos.setdefault(promo.id, promo)
-    return list(deals.values()), list(promos.values())
+    return list(deals.values()), drop_teasers(list(promos.values()))
+
+
+def drop_teasers(promos: list[Promo]) -> list[Promo]:
+    """A brand discount without its brand (cover teaser) when a page names the brand."""
+    named = {(p.store, p.percent, p.valid_from, p.valid_to) for p in promos
+             if p.category.endswith("-Biere") and p.category != UNKNOWN_BRAND}
+    return [p for p in promos
+            if p.category != UNKNOWN_BRAND or (p.store, p.percent, p.valid_from, p.valid_to) not in named]
 
 
 def page_text(frags: list[_Frag]) -> str:
@@ -175,6 +190,46 @@ def _page_promos(frags: list[_Frag], store: str, url: str) -> list[Promo]:
         if note and len(note) > 300:  # a footnote, not a page of text
             note = note[:299].rstrip() + "…"
         promos.append(Promo(store=store, percent=percent, category="Bier", note=note, url=url))
+    return promos
+
+
+def _brand_promos(frags: list[_Frag], store: str, url: str) -> list[Promo]:
+    """'bis zu -50 % auf ALLE Zipfer-Biere': a discount on every beer of one brand.
+
+    INTERSPAR prints the brand as a logo, so only the number, 'auf ALLE' and '-Biere°' are
+    text. The brand then comes from the beer offers next to the box (that page shows the
+    brand's beers). A box without any brand around (a teaser on the cover) gets
+    UNKNOWN_BRAND; parse_all drops it when a page with the brand has the same discount.
+    """
+    note = next((f.text.lstrip("°").strip() for f in frags if re.match(r"^°[^°]", f.text)), None)
+    if note and len(note) > 300:
+        note = note[:299].rstrip() + "…"
+    promos = []
+    for box in frags:
+        m = _BRAND_BOX.match(box.text)
+        if box.size < BRAND_BOX_SIZE or not m:
+            continue
+        big = min(
+            (
+                f for f in frags
+                if f.size >= BRAND_NUMBER_SIZE and re.fullmatch(r"\d{1,2}", f.text)
+                and 0 < f.y - box.y <= 160 and abs(f.x - box.x) <= 160
+            ),
+            key=lambda f: (f.y - box.y) + abs(f.x - box.x),
+            default=None,
+        )
+        if big is None or not 5 <= int(big.text) <= 70:
+            continue
+        brand = brand_in(m.group("brand"))
+        if brand is None:
+            named = [
+                (abs(f.x - box.x) + abs(f.y - box.y), b)
+                for f in frags if f is not box and f.size <= PRICE_MIN_SIZE and (b := brand_in(f.text))
+            ]
+            dist, found = min(named, default=(None, None))
+            brand = found if dist is not None and dist <= BRAND_MAX_DIST else None
+        category = f"alle {brand}-Biere" if brand else UNKNOWN_BRAND
+        promos.append(Promo(store=store, percent=int(big.text), category=category, note=note, url=url))
     return promos
 
 

@@ -57,6 +57,14 @@ class BierAlarmCard extends HTMLElement {
     return reg.filter((e) => e.platform === "bieralarm" && e.translation_key === "brand" && this._hass.states[e.entity_id])
       .map((e) => this._hass.states[e.entity_id]);
   }
+  // 'Zipfer Urtyp ausblenden' switches, by beer name (lower case)
+  _hideSwitches() {
+    const reg = Object.values(this._hass.entities || {});
+    const out = {};
+    reg.filter((e) => e.platform === "bieralarm" && e.translation_key === "exclude" && this._hass.states[e.entity_id])
+      .forEach((e) => { const st = this._hass.states[e.entity_id]; out[String(st.attributes.beer || "").toLowerCase()] = st; });
+    return out;
+  }
 
   _o(id) { return id && this._hass ? this._hass.states[id] : null; }
   _s(id) { const o = this._o(id); return o ? o.state : null; }
@@ -68,6 +76,9 @@ class BierAlarmCard extends HTMLElement {
   _eur(v) { return v === null || v === undefined ? "–" : "€ " + this._fmt(v, 2); }
   _date(s) { if (!s) return null; const m = /^\d{4}-(\d{2})-(\d{2})$/.exec(String(s)); return m ? m[2] + "." + m[1] + "." : this._esc(s); }
   _esc(s) { return String(s === null || s === undefined ? "" : s).replace(/[&<>"']/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", '"': "&quot;", "'": "&#39;" })[c]); }
+  // leaflet page where an offer was found; only https links are opened
+  _link(u) { return typeof u === "string" && /^https:\/\//.test(u) ? u : null; }
+  _open(u) { window.open(u, "_blank", "noopener,noreferrer"); }
   _pct(v, lo, hi) { return v === null || hi <= lo ? 0 : Math.max(4, Math.min(100, ((v - lo) / (hi - lo)) * 100)); }
 
   _build() {
@@ -115,6 +126,11 @@ class BierAlarmCard extends HTMLElement {
   .mode ha-icon { --mdc-icon-size:18px; }
   .mode.on { color:#e65100; border-color:#e65100; background:rgba(230,81,0,.12); font-weight:600; }
   .mode { position:relative; }
+  .mode.off { opacity:.45; }
+  .cell { display:flex; flex-direction:column; gap:3px; min-width:0; }
+  .ex { display:flex; align-items:center; justify-content:center; gap:4px; font-size:.68rem; color:var(--secondary-text-color);
+        cursor:pointer; user-select:none; }
+  .ex input { margin:0; width:13px; height:13px; accent-color:#e65100; cursor:pointer; }
   .mode img.prod { width:36px; height:36px; object-fit:contain; border-radius:8px; background:#fff; padding:2px; box-sizing:border-box; }
   .mode.pic ha-icon { position:absolute; top:4px; right:5px; --mdc-icon-size:14px; }
   .mode i { font-style:normal; font-size:.66rem; opacity:.8; }
@@ -152,7 +168,9 @@ class BierAlarmCard extends HTMLElement {
   .tile.att b { color:#ef6c00; }
   .hide { display:none; }
   .promo { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; margin-top:6px;
-           background:rgba(230,81,0,.14); box-shadow:inset 0 0 0 1px rgba(230,81,0,.55); cursor:pointer; }
+           background:rgba(230,81,0,.14); box-shadow:inset 0 0 0 1px rgba(230,81,0,.55);
+           color:inherit; text-decoration:none; }
+  a.promo { cursor:pointer; }
   .promo:first-child { margin-top:0; }
   .promo ha-icon { --mdc-icon-size:26px; color:#e65100; flex:0 0 auto; }
   .promo b { display:block; font-size:.92rem; font-weight:600; color:var(--primary-text-color); }
@@ -332,14 +350,16 @@ class BierAlarmCard extends HTMLElement {
     this._built = true;
   }
 
-  // 'bis zu 25 % auf Bier' for all beer at a store, shown once for BILLA and BILLA PLUS together
+  // 'bis zu 25 % auf Bier' for all beer at a store, shown once for BILLA and BILLA PLUS together;
+  // a tap opens the leaflet page with the discount
   _renderPromos(promos) {
     const E = this._el;
     const groups = [];
     promos.slice().sort((a, b) => String(a.store).localeCompare(String(b.store))).forEach((p) => {
       const g = groups.find((x) => x.title === p.title && x.from === p.valid_from && x.to === p.valid_to);
-      if (g) { g.stores.push(p.store); g.note = g.note || p.note; }
-      else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, url: p.url, stores: [p.store] });
+      const url = this._link(p.url);
+      if (g) { g.stores.push(p.store); g.note = g.note || p.note; g.url = g.url || url; }
+      else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, url, stores: [p.store] });
     });
     E.secP.classList.toggle("hide", !groups.length);
     const sig = JSON.stringify(groups);
@@ -347,9 +367,11 @@ class BierAlarmCard extends HTMLElement {
     E.promos._sig = sig;
     E.promos.innerHTML = groups.map((g) => {
       const days = this._days(g.from, g.to);
-      return `<div class="promo"><ha-icon icon="mdi:sale"></ha-icon><div>
+      const tag = g.url ? "a" : "div";
+      const link = g.url ? ` href="${this._esc(g.url)}" target="_blank" rel="noopener noreferrer"` : "";
+      return `<${tag} class="promo"${link}><ha-icon icon="mdi:sale"></ha-icon><div>
         <b>${this._esc(g.stores.join(" & "))}: <span>${this._esc(g.title)}</span></b>
-        <em>${this._esc([days, g.note].filter(Boolean).join(" · "))}</em></div></div>`;
+        <em>${this._esc([days, g.note].filter(Boolean).join(" · "))}</em></div></${tag}>`;
     }).join("");
   }
   _days(from, to) {
@@ -454,16 +476,28 @@ class BierAlarmCard extends HTMLElement {
 
   _chips(el, items) {
     // Rebuild only when the set of chips changes, so clicks are not lost while rendering.
-    const sig = items.map((i) => i.id + "|" + i.label + "|" + (i.sub || "") + "|" + (i.pic || "")).join(";");
+    // An item with `ex` gets an 'ausblenden' checkbox below its chip.
+    const cells = items.some((it) => it.ex);
+    const sig = items.map((i) => i.id + "|" + i.label + "|" + (i.sub || "") + "|" + (i.pic || "") + "|" + (i.ex ? "x" : "")).join(";");
     if (el._sig !== sig) {
       el._sig = sig;
-      el.innerHTML = items.map((it, i) =>
-        `<button class="mode${it.pic ? " pic" : ""}" data-i="${i}">${it.pic ? `<img class="prod" src="${this._esc(it.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<ha-icon icon="${it.icon}"></ha-icon>${this._esc(it.label)}${it.sub ? `<i>${this._esc(it.sub)}</i>` : ""}</button>`).join("");
-      Array.from(el.children).forEach((b) => b.addEventListener("click", () => el._items[parseInt(b.dataset.i, 10)].click()));
+      const chip = (it, i) =>
+        `<button class="mode${it.pic ? " pic" : ""}" data-i="${i}">${it.pic ? `<img class="prod" src="${this._esc(it.pic)}" alt="" loading="lazy" referrerpolicy="no-referrer">` : ""}<ha-icon icon="${it.icon}"></ha-icon>${this._esc(it.label)}${it.sub ? `<i>${this._esc(it.sub)}</i>` : ""}</button>`;
+      el.innerHTML = items.map((it, i) => !cells ? chip(it, i)
+        : `<div class="cell">${chip(it, i)}${it.ex ? `<label class="ex" title="Überall weglassen: nicht in der Liste, kein Alarm"><input type="checkbox" data-i="${i}">ausblenden</label>` : ""}</div>`).join("");
+      el.querySelectorAll("button.mode").forEach((b) => b.addEventListener("click", () => el._items[parseInt(b.dataset.i, 10)].click()));
+      el.querySelectorAll(".ex input").forEach((c) => c.addEventListener("change", () => el._items[parseInt(c.dataset.i, 10)].ex.click()));
       el.querySelectorAll("img.prod").forEach((img) => img.addEventListener("error", () => { img.parentElement.classList.remove("pic"); img.remove(); }));
     }
     el._items = items;
-    Array.from(el.children).forEach((b, i) => { b.classList.toggle("on", !!items[i].on); b.disabled = !!items[i].disabled; });
+    el.querySelectorAll("button.mode").forEach((b) => {
+      const it = items[parseInt(b.dataset.i, 10)];
+      b.classList.toggle("on", !!it.on); b.classList.toggle("off", !!it.off); b.disabled = !!it.disabled;
+    });
+    el.querySelectorAll(".ex input").forEach((c) => {
+      const ex = items[parseInt(c.dataset.i, 10)].ex;
+      c.checked = !!ex.on; c.disabled = !!ex.disabled;
+    });
   }
 
   _render() {
@@ -554,7 +588,7 @@ class BierAlarmCard extends HTMLElement {
           this._alc(d), d.condition, d.distance_km !== null && d.distance_km !== undefined ? this._fmt(d.distance_km, 1) + " km" : null]
           .filter(Boolean).join(" · ");
         const until = this._date(d.valid_to);
-        return `<div class="row${fav ? " hit" : ""}">
+        return `<div class="row${fav ? " hit" : ""}" data-url="${this._esc(this._link(d.url) || "")}">
           <div class="rtop">
             ${logo ? `<span class="logo" title="${this._esc(d.store)}"><img src="${this._esc(logo)}" alt="${this._esc(d.store)}" loading="lazy" referrerpolicy="no-referrer"></span>` : ""}
             <span class="st${logo ? " alt" : ""}" style="background:${col}">${this._esc(d.store)}</span>
@@ -565,7 +599,11 @@ class BierAlarmCard extends HTMLElement {
           <div class="track"><i style="width:${pct}%;background:${bar}"></i></div>
         </div>`;
       }).join("");
-      Array.from(E.rows.children).forEach((r) => r.addEventListener("click", () => this._more(C.deals)));
+      // a tap opens the leaflet page with the offer (else the list of all offers)
+      Array.from(E.rows.children).forEach((r) => r.addEventListener("click", () => {
+        const url = this._link(r.dataset.url);
+        if (url) this._open(url); else this._more(C.deals);
+      }));
       E.rows.querySelectorAll(".logo img").forEach((img) => {
         const fail = () => img.parentElement.classList.add("fail");
         if (img.complete && !img.naturalWidth) fail(); else img.addEventListener("error", fail);
@@ -583,13 +621,16 @@ class BierAlarmCard extends HTMLElement {
     E.lp.disabled = !ln || lim >= 50;
     E.ltx.textContent = lim ? "🔔 wenn die 20er-Kiste höchstens " + this._eur(lim) + " kostet" : "aus – nur die gewählten Sorten";
 
-    // beer switches, grouped by brand
+    // beer switches, grouped by brand; each type can also be hidden ('ausblenden')
     const beers = this._beerSwitches();
-    const on = beers.filter((b) => b.state === "on").length;
-    E.lB.textContent = on ? on + (on === 1 ? " Sorte" : " Sorten") : "nichts gewählt";
+    const hide = this._hideSwitches();
+    const hidden = (b) => { const h = hide[String(b.attributes.beer || "").toLowerCase()]; return !!h && h.state === "on"; };
+    const on = beers.filter((b) => b.state === "on" && !hidden(b)).length;
+    const off = beers.filter(hidden).length;
+    E.lB.textContent = (on ? on + (on === 1 ? " Sorte" : " Sorten") : "nichts gewählt") + (off ? " · " + off + " ausgeblendet" : "");
     // Collapsed: only the active types. Open: every type, grouped by brand.
     const groups = [];
-    beers.filter((b) => this._open || b.state === "on").forEach((b) => {
+    beers.filter((b) => this._open || (b.state === "on" && !hidden(b))).forEach((b) => {
       const brand = b.attributes.brand || (b.attributes.beer || "").split(" ")[0] || "?";
       let g = groups.find((x) => x.brand === brand);
       if (!g) { g = { brand, items: [] }; groups.push(g); }
@@ -608,17 +649,24 @@ class BierAlarmCard extends HTMLElement {
       const name = E.brands.querySelector(`.gn[data-g="${i}"]`);
       if (name) name.classList.toggle("on", g.items.some((b) => b.state === "on"));
       if (!box) return;
-      this._chips(box, g.items.map((b) => ({
-        id: b.entity_id, label: b.attributes.sort || b.attributes.beer || b.attributes.friendly_name,
-        icon: b.state === "on" ? "mdi:bell-ring" : "mdi:bell-outline",
-        pic: /^https:\/\//.test(b.attributes.entity_picture || "") ? b.attributes.entity_picture : "",
-        sub: b.attributes.deals ? b.attributes.deals + " in Aktion" : "",
-        on: b.state === "on", disabled: b.state === "unavailable",
-        click: () => this._hass.callService("switch", "toggle", { entity_id: b.entity_id })
-      })));
-      Array.from(box.children).forEach((btn, j) => {
+      this._chips(box, g.items.map((b) => {
+        const h = hide[String(b.attributes.beer || "").toLowerCase()];
+        const gone = hidden(b);
+        return {
+          id: b.entity_id, label: b.attributes.sort || b.attributes.beer || b.attributes.friendly_name,
+          icon: gone ? "mdi:eye-off-outline" : b.state === "on" ? "mdi:bell-ring" : "mdi:bell-outline",
+          pic: /^https:\/\//.test(b.attributes.entity_picture || "") ? b.attributes.entity_picture : "",
+          sub: gone ? "" : b.attributes.deals ? b.attributes.deals + " in Aktion" : "",
+          on: b.state === "on" && !gone, off: gone, disabled: b.state === "unavailable" || gone,
+          click: () => this._hass.callService("switch", "toggle", { entity_id: b.entity_id }),
+          ex: this._open && h ? { on: gone, disabled: h.state === "unavailable",
+            click: () => this._hass.callService("switch", "toggle", { entity_id: h.entity_id }) } : null,
+        };
+      }));
+      box.querySelectorAll("button.mode").forEach((btn) => {
+        const b = g.items[parseInt(btn.dataset.i, 10)];
         const ic = btn.querySelector("ha-icon");
-        if (ic && g.items[j]) ic.setAttribute("icon", g.items[j].state === "on" ? "mdi:bell-ring" : "mdi:bell-outline");
+        if (ic && b) ic.setAttribute("icon", hidden(b) ? "mdi:eye-off-outline" : b.state === "on" ? "mdi:bell-ring" : "mdi:bell-outline");
       });
     });
 

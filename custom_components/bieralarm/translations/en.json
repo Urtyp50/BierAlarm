@@ -21,13 +21,15 @@
           "max_price_per_liter": "Alarm below price per liter (×10 = price per 20 crate)",
           "notify_entity": "Notify entity (empty = HA notification)",
           "extra_leaflets": "Extra PDF leaflet links (one per line)",
-          "radius_km": "Radius around your home"
+          "radius_km": "Radius around your home",
+          "excluded_beers": "Hidden beers (comma separated)"
         },
         "data_description": {
           "favorite_brands": "e.g. Gösser, Stiegl, Ottakringer. You get an alarm when one of them is on offer.",
           "max_price_per_liter": "You also get an alarm when any beer is cheaper than this per liter.",
           "ai_task_entity": "Optional. PENNY, Lidl, MPREIS and BILLA are read without AI. The AI only helps when a PDF leaflet has a different layout and nothing is found.",
-          "radius_km": "Only stores with a branch within this distance of the home location set in Home Assistant. 0 = all. Branches come from OpenStreetMap, which is asked for a coarsely rounded area around your home. The start address is looked up once at OpenStreetMap and shown in the card."
+          "radius_km": "Only stores with a branch within this distance of the home location set in Home Assistant. 0 = all. Branches come from OpenStreetMap, which is asked for a coarsely rounded area around your home. The start address is looked up once at OpenStreetMap and shown in the card.",
+          "excluded_beers": "e.g. Gösser Naturradler, Kaiser. These beers are left out everywhere: no list entry, no best price, no alarm."
         }
       }
     }
@@ -50,7 +52,8 @@
           "max_price_per_liter": "Alarm below price per liter (×10 = price per 20 crate)",
           "notify_entity": "Notify entity (empty = HA notification)",
           "extra_leaflets": "Extra PDF leaflet links (one per line)",
-          "radius_km": "Radius around your home"
+          "radius_km": "Radius around your home",
+          "excluded_beers": "Hidden beers (comma separated)"
         },
         "data_description": {
           "radius_km": "Only stores with a branch within this distance of the home location set in Home Assistant. 0 = all. Branches come from OpenStreetMap, which is asked for a coarsely rounded area around your home. The start address is looked up once at OpenStreetMap and shown in the card."
@@ -73,6 +76,9 @@
     "switch": {
       "brand": {
         "name": "Alarm {brand}"
+      },
+      "exclude": {
+        "name": "Hide {brand}"
       }
     },
     "text": {

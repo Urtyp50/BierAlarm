@@ -15,6 +15,7 @@ from .const import (
     CONF_AI_TASK_ENTITY,
     CONF_BILLA_REGION,
     CONF_EXTRA_LEAFLETS,
+    CONF_EXCLUDED_BEERS,
     CONF_FAVORITE_BRANDS,
     CONF_LIDL_REGION,
     CONF_MAX_PRICE_PER_LITER,
@@ -67,6 +68,7 @@ def _schema(values: dict[str, Any]) -> vol.Schema:
                 selector.EntitySelectorConfig(domain="ai_task")
             ),
             vol.Optional(CONF_FAVORITE_BRANDS, **default(CONF_FAVORITE_BRANDS)): selector.TextSelector(),
+            vol.Optional(CONF_EXCLUDED_BEERS, **default(CONF_EXCLUDED_BEERS)): selector.TextSelector(),
             vol.Optional(
                 CONF_MAX_PRICE_PER_LITER, **default(CONF_MAX_PRICE_PER_LITER)
             ): selector.NumberSelector(

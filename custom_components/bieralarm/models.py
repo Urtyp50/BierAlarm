@@ -7,8 +7,19 @@ from datetime import date as _date
 import hashlib
 import re
 import unicodedata
+from urllib.parse import urlsplit
 
 CRATE_LITERS = 10.0  # 20 Flaschen à 0,5 l
+
+# Beer brands as printed; a discount 'auf alle Zipfer-Biere' names one of them.
+BRANDS = (
+    "Gösser", "Ottakringer", "Stiegl", "Zipfer", "Puntigamer", "Kaiser", "Schwechater", "Egger",
+    "Murauer", "Hirter", "Trumer", "Edelweiss", "Budweiser", "Heineken", "Corona", "Freistädter",
+    "Wieselburger", "Schladminger", "Mohren", "Fohrenburger", "Villacher", "Reininghaus", "Kozel",
+    "Krombacher", "Paulaner", "Franziskaner", "Erdinger", "Weihenstephaner", "Augustiner", "Beck's",
+    "Carlsberg", "Tuborg", "Pilsner Urquell", "Desperados", "Grieskirchner", "Kapsreiter", "Zwettler",
+    "Schremser", "Gratzer",
+)
 
 BEER_WORDS = (
     "bier",
@@ -305,3 +316,31 @@ def extra_leaflet_urls(raw: str) -> tuple[list[str], list[str]]:
     items = [u.strip() for u in (raw or "").replace("\n", ",").split(",") if u.strip()]
     good = [u for u in items if u.lower().startswith("https://")]
     return good, [u for u in items if u not in good]
+
+
+def brand_in(text: str | None) -> str | None:
+    """The beer brand named in a text ('Zipfer Märzen' -> 'Zipfer'), if any."""
+    hay = _norm(text or "")
+    for brand in BRANDS:
+        if re.search(rf"\b{re.escape(_norm(brand))}\b", hay):
+            return brand
+    return None
+
+
+def page_url(url: str | None, page: int | None) -> str | None:
+    """Link that opens a leaflet on the page where an offer was found.
+
+    INTERSPAR's flipbook takes '?page=5', HOFER's '/page/5', a PDF '#page=5'.
+    """
+    if not url or not page or page < 1:
+        return url
+    base = url.split("#", 1)[0]
+    parts = urlsplit(base)
+    plain = base.split("?", 1)[0]
+    if parts.hostname == "flugblatt.interspar.at":
+        return f"{plain}?page={page}"
+    if parts.hostname == "katalog.hofer.at":
+        return f"{plain.rstrip('/')}/page/{page}"
+    if parts.path.lower().endswith(".pdf"):
+        return f"{base}#page={page}"
+    return url

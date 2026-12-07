@@ -4,7 +4,16 @@ from pathlib import Path
 
 import pytest
 
-from bieralarm.models import Deal, looks_like_beer, matches_brand, parse_alcohol, parse_volume, typical_alcohol
+from bieralarm.models import (
+    Deal,
+    brand_in,
+    looks_like_beer,
+    matches_brand,
+    page_url,
+    parse_alcohol,
+    parse_volume,
+    typical_alcohol,
+)
 import json
 
 from bieralarm.sources import billa, leaflet, lidl, mpreis, nearby, pdf_layout, penny
@@ -227,6 +236,50 @@ def test_interspar_pdf_layout():
     assert deals["Kozel Premium Lager"].condition == "Ab 4 dosen je"
 
 
+def test_interspar_brand_discount_and_page_links():
+    """'bis zu -50 % auf ALLE [Zipfer logo]-Biere': the brand comes from the offers next to the box."""
+    path = FIXTURES / "interspar_kw47_bier.pdf"
+    flipbook = "https://flugblatt.interspar.at/wien/wien_kw47/"
+    deals, promos = pdf_layout.parse_all(path.read_bytes(), "interspar", flipbook, 2026)
+    assert [(p.title, p.valid_from, p.valid_to) for p in promos] == [
+        ("bis zu 50 % auf alle Zipfer-Biere", "2026-11-19", "2026-11-25")
+    ]
+    assert promos[0].url == f"{flipbook}?page=1"
+    assert all(d.url.startswith(f"{flipbook}?page=") for d in deals)
+
+
+def test_brand_discount_teaser_without_brand_is_dropped():
+    from bieralarm.models import Promo
+
+    def promo(category):
+        return Promo(store="interspar", percent=50, category=category, valid_from="2026-12-03", valid_to="2026-12-09")
+
+    kept = pdf_layout.drop_teasers([promo(pdf_layout.UNKNOWN_BRAND), promo("alle Zipfer-Biere")])
+    assert [p.category for p in kept] == ["alle Zipfer-Biere"]
+    alone = pdf_layout.drop_teasers([promo(pdf_layout.UNKNOWN_BRAND)])
+    assert [p.title for p in alone] == ["bis zu 50 % auf alle Biere einer Marke"]
+
+
+@pytest.mark.parametrize(
+    ("url", "page", "expected"),
+    [
+        ("https://flugblatt.interspar.at/wien/wien_kw49/", 5, "https://flugblatt.interspar.at/wien/wien_kw49/?page=5"),
+        ("https://katalog.hofer.at/flipbook_kw50_26_0/", 7, "https://katalog.hofer.at/flipbook_kw50_26_0/page/7"),
+        ("https://assets.example.at/BILLA_FB_KW49_2026_Wien.pdf", 3, "https://assets.example.at/BILLA_FB_KW49_2026_Wien.pdf#page=3"),
+        ("https://www.penny.at/aktionen", 2, "https://www.penny.at/aktionen"),
+        ("https://flugblatt.interspar.at/wien/wien_kw49/", None, "https://flugblatt.interspar.at/wien/wien_kw49/"),
+    ],
+)
+def test_page_url(url, page, expected):
+    assert page_url(url, page) == expected
+
+
+def test_brand_in():
+    assert brand_in("Zipfer Märzen") == "Zipfer"
+    assert brand_in("GÖSSER Naturradler") == "Gösser"
+    assert brand_in("Kaisersemmel") is None
+
+
 def test_interspar_urls():
     from datetime import date
 
@@ -325,6 +378,8 @@ def test_error_messages_hide_download_tokens():
         ("15% auf alle Getränke 4.12. – 5.12.", ("bis zu 15 % auf Getränke", "2026-12-04", "2026-12-05")),
         ("<div class=\"teaser\">Alle Biere: -25 %</div>", ("bis zu 25 % auf Bier", None, None)),
         ("25&nbsp;% auf österreichisches Bier", ("bis zu 25 % auf Bier", None, None)),
+        ("50% auf alle Zipfer-Biere", ("bis zu 50 % auf alle Zipfer-Biere", None, None)),
+        ("Bis zu 20 % auf das gesamte Gösser Bier 3.12. – 9.12.", ("bis zu 20 % auf alle Gösser-Biere", "2026-12-03", "2026-12-09")),
     ],
 )
 def test_text_discounts_found(text, expected):

@@ -15,6 +15,7 @@ from homeassistant.exceptions import Unauthorized
 import homeassistant.helpers.config_validation as cv
 
 from .const import (
+    CONF_EXCLUDED_BEERS,
     CONF_FAVORITE_BRANDS,
     CONF_MAX_PRICE_PER_LITER,
     CONF_STORES,
@@ -84,11 +85,11 @@ async def async_unload_entry(hass: HomeAssistant, entry: BierAlarmConfigEntry) -
 
 
 def _reload_relevant(coordinator: BierAlarmCoordinator) -> tuple:
-    """Everything except the alarm rules (favourites, price limit) needs a reload (new fetch)."""
+    """Everything except the alarm rules (favourites, hidden beers, price limit) needs a reload (new fetch)."""
     opts = {
         k: v
         for k, v in coordinator.opts.items()
-        if k not in (CONF_FAVORITE_BRANDS, CONF_MAX_PRICE_PER_LITER)
+        if k not in (CONF_FAVORITE_BRANDS, CONF_EXCLUDED_BEERS, CONF_MAX_PRICE_PER_LITER)
     }
     return (sorted(opts.items(), key=str), coordinator.brand_names)
 

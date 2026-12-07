@@ -1,4 +1,5 @@
-"""One switch per beer ('Zipfer Urtyp'): on = notify me when it is on offer."""
+"""Two switches per beer ('Zipfer Urtyp'): 'Alarm' = notify me when it is on offer,
+'ausblenden' = leave it out everywhere (list, best prices, alarms)."""
 
 from __future__ import annotations
 
@@ -23,13 +24,14 @@ async def async_setup_entry(
     async_add_entities: AddConfigEntryEntitiesCallback,
 ) -> None:
     coordinator = entry.runtime_data
-    switches = [BrandSwitch(coordinator, beer) for beer in coordinator.brand_names]
+    switches: list[SwitchEntity] = [BrandSwitch(coordinator, beer) for beer in coordinator.brand_names]
+    switches += [ExcludeSwitch(coordinator, beer) for beer in coordinator.brand_names]
     # Drop switches of beers that are no longer offered (e.g. the old per-brand ones).
     registry = er.async_get(hass)
     wanted = {s.unique_id for s in switches}
-    prefix = f"{entry.entry_id}_brand_"
+    prefixes = (f"{entry.entry_id}_brand_", f"{entry.entry_id}_exclude_")
     for reg in er.async_entries_for_config_entry(registry, entry.entry_id):
-        if reg.domain == "switch" and reg.unique_id.startswith(prefix) and reg.unique_id not in wanted:
+        if reg.domain == "switch" and reg.unique_id.startswith(prefixes) and reg.unique_id not in wanted:
             registry.async_remove(reg.entity_id)
     async_add_entities(switches)
 
@@ -75,5 +77,39 @@ class BrandSwitch(BierAlarmEntity, SwitchEntity):
         self.hass.config_entries.async_update_entry(
             self.coordinator.config_entry,
             options=self.coordinator.favorite_options(self._brand, on),
+        )
+        self.async_write_ha_state()
+
+
+class ExcludeSwitch(BierAlarmEntity, SwitchEntity):
+    """On = this beer is hidden. Stored in the hidden beers option (no new download needed)."""
+
+    _attr_icon = "mdi:eye-off-outline"
+    _attr_entity_category = EntityCategory.CONFIG
+
+    def __init__(self, coordinator: BierAlarmCoordinator, beer: str) -> None:
+        super().__init__(coordinator, f"exclude_{slugify(beer)}")
+        self._beer = beer
+        self._attr_translation_key = "exclude"
+        self._attr_translation_placeholders = {"brand": beer}
+
+    @property
+    def is_on(self) -> bool:
+        return any(b.lower() == self._beer.lower() for b in self.coordinator.excluded_beers)
+
+    @property
+    def extra_state_attributes(self) -> dict[str, Any]:
+        return {"beer": self._beer}
+
+    async def async_turn_on(self, **kwargs: Any) -> None:
+        await self._set(True)
+
+    async def async_turn_off(self, **kwargs: Any) -> None:
+        await self._set(False)
+
+    async def _set(self, on: bool) -> None:
+        self.hass.config_entries.async_update_entry(
+            self.coordinator.config_entry,
+            options=self.coordinator.excluded_options(self._beer, on),
         )
         self.async_write_ha_state()

@@ -26,6 +26,7 @@ from kivy.metrics import dp
 from kivy.properties import BooleanProperty, ColorProperty, ListProperty, NumericProperty, ObjectProperty, StringProperty
 from kivy.uix.behaviors import ButtonBehavior
 from kivy.uix.boxlayout import BoxLayout
+from kivy.uix.checkbox import CheckBox
 from kivy.uix.floatlayout import FloatLayout
 from kivy.uix.gridlayout import GridLayout
 from kivy.uix.image import Image
@@ -51,7 +52,7 @@ ICON = {
     "bell_ring_outline": "\U000F009F", "magnify": "\U000F0349", "close": "\U000F0156", "minus": "\U000F0374",
     "plus": "\U000F0415", "home": "\U000F02DC", "home_marker": "\U000F05F8", "store": "\U000F04DC",
     "store_search": "\U000F18D2", "refresh": "\U000F0450", "cog": "\U000F0493", "chevron_down": "\U000F0140",
-    "chevron_up": "\U000F0143", "sale": "\U000F046F",
+    "chevron_up": "\U000F0143", "sale": "\U000F046F", "eye_off": "\U000F06D1",
 }
 
 # Home Assistant dark theme + the card's colours
@@ -853,8 +854,13 @@ class BierAlarmApp(App):
         self.promo_box.clear_widgets()
         for group in groups:
             head, sub = promo_text(group)
-            box = RoundBox(size_hint_y=None, padding=(dp(12), dp(8)), spacing=dp(10), radius=dp(12),
-                           bg=(0.9, 0.32, 0, 0.14), outline=(0.9, 0.32, 0, 0.55))
+            # a tap opens the leaflet page with the discount
+            url = next((p.url for p in group if p.url and p.url.startswith("https://")), None)
+            box = (TapBox if url else RoundBox)(
+                size_hint_y=None, padding=(dp(12), dp(8)), spacing=dp(10), radius=dp(12),
+                bg=(0.9, 0.32, 0, 0.14), outline=(0.9, 0.32, 0, 0.55))
+            if url:
+                box.bind(on_release=lambda *_args, url=url: webbrowser.open(url))
             box.add_widget(Label(text=ICON["sale"], font_name="mdi", font_size="26sp", color=hexc(ORANGE),
                                  size_hint_x=None, width=dp(28)))
             col = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(2))
@@ -875,7 +881,8 @@ class BierAlarmApp(App):
             self.card.remove_widget(self.promo_sec)
 
     def _crate_deals(self) -> list:
-        return [d for d in self.deals if d.price_per_crate is not None]
+        """Deals with a crate price, without the hidden beers."""
+        return [d for d in self.fetcher.visible(self.deals) if d.price_per_crate is not None]
 
     def render_header(self) -> None:
         f = self.fetcher
@@ -927,7 +934,7 @@ class BierAlarmApp(App):
         shops = {d.store for d in deals}
         away = [store_name(s) for s in self.fetcher.cache.get("out_of_range") or []]
         self.stat_m.big = str(len(shops)) if shops else "–"
-        self.stat_m.small = f"{len(self.deals)} Aktionen" + (f" · {len(away)} zu weit" if away else "")
+        self.stat_m.small = f"{len(self.fetcher.visible(self.deals))} Aktionen" + (f" · {len(away)} zu weit" if away else "")
 
     def render_radius(self) -> None:
         f = self.fetcher
@@ -1084,9 +1091,12 @@ class BierAlarmApp(App):
     def render_beers(self) -> None:
         f = self.fetcher
         favs = {b.lower() for b in f.favorites}
+        hidden = {b.lower() for b in f.excluded}
         beers = f.beer_names
-        on = [b for b in beers if b.lower() in favs]
-        self.lbl_b.right_text = f"{len(on)} {'Sorte' if len(on) == 1 else 'Sorten'}" if on else "nichts gewählt"
+        on = [b for b in beers if b.lower() in favs and b.lower() not in hidden]
+        off = sum(1 for b in beers if b.lower() in hidden)
+        self.lbl_b.right_text = (f"{len(on)} {'Sorte' if len(on) == 1 else 'Sorten'}" if on else "nichts gewählt") + (
+            f" · {off} ausgeblendet" if off else "")
         self.lbl_b.chevron = ICON["chevron_up"] if self.open_beers else ICON["chevron_down"]
         lim = float(f.settings.get("max_crate_price") or 0)
         self.limit_step.value = lim
@@ -1096,14 +1106,14 @@ class BierAlarmApp(App):
         self.brands.clear_widgets()
         groups: dict[str, list[str]] = {}
         for beer in beers:
-            if self.open_beers or beer.lower() in favs:
+            if self.open_beers or (beer.lower() in favs and beer.lower() not in hidden):
                 groups.setdefault(beer.split(" ")[0], []).append(beer)
         if not groups:
             self.brands.add_widget(Label(text="Noch keine Sorte aktiv. Aufklappen und Sorten wählen.", color=hexc(TXT2),
                                          font_size="13sp", size_hint_y=None, height=dp(30)))
         for brand, items in groups.items():
             grp = BoxLayout(spacing=dp(10), size_hint_y=None)
-            active = any(b.lower() in favs for b in items)
+            active = any(b.lower() in favs and b.lower() not in hidden for b in items)
             name = Label(text=brand, font_size="13sp", bold=True, color=hexc(ORANGE if active else TXT), size_hint_x=None,
                          width=dp(84), halign="left", valign="top", shorten=True)
             name.bind(size=lambda w, s: setattr(w, "text_size", (s[0], max(s[1] - dp(10), 1))))
@@ -1111,18 +1121,38 @@ class BierAlarmApp(App):
             grid = GridLayout(cols=3, spacing=dp(6), size_hint_y=None)
             grid.bind(minimum_height=grid.setter("height"))
             with_pic = any(f.beer_image(b) for b in items)
+            chip_h = dp(74) if with_pic else dp(58)
             for beer in items:
-                is_on = beer.lower() in favs
+                gone = beer.lower() in hidden
+                is_on = beer.lower() in favs and not gone
                 _brand, _, sort = beer.partition(" ")
-                count = f.deals_for(beer, self.deals)
-                chip = self._chip(ICON["bell_ring"] if is_on else ICON["bell_outline"], sort or "alle Sorten",
-                                  f"{count} in Aktion" if count else "", is_on, f.beer_image(beer))
-                chip.bind(on_release=lambda _c, beer=beer, is_on=is_on: self._flip_beer(beer, not is_on))
-                if with_pic:
-                    chip.height = dp(74)
-                grid.add_widget(chip)
+                count = f.deals_for(beer, f.visible(self.deals))
+                icon = ICON["eye_off"] if gone else ICON["bell_ring"] if is_on else ICON["bell_outline"]
+                chip = self._chip(icon, sort or "alle Sorten", f"{count} in Aktion" if count and not gone else "",
+                                  is_on, f.beer_image(beer))
+                if gone:
+                    chip.opacity = 0.45
+                    chip.disabled = True
+                else:
+                    chip.bind(on_release=lambda _c, beer=beer, is_on=is_on: self._flip_beer(beer, not is_on))
+                chip.height = chip_h
+                if not self.open_beers:
+                    grid.add_widget(chip)
+                    continue
+                # open list: an 'ausblenden' checkbox below every type
+                cell = BoxLayout(orientation="vertical", spacing=dp(2), size_hint_y=None, height=chip_h + dp(24))
+                cell.add_widget(chip)
+                row = BoxLayout(size_hint_y=None, height=dp(22), spacing=dp(2))
+                box = CheckBox(active=gone, size_hint_x=None, width=dp(22), color=hexc(ORANGE))
+                box.bind(active=lambda _b, value, beer=beer: self._hide_beer(beer, value))
+                row.add_widget(box)
+                row.add_widget(Label(text="ausblenden", font_size="11sp", color=hexc(TXT2), halign="left", valign="middle",
+                                     text_size=(None, None)))
+                cell.add_widget(row)
+                grid.add_widget(cell)
+            filler = chip_h + (dp(24) if self.open_beers else 0)
             for _ in range(-len(items) % 3):  # keep the chip width when a brand has fewer than 3 types
-                grid.add_widget(Widget(size_hint_y=None, height=dp(74) if with_pic else dp(58)))
+                grid.add_widget(Widget(size_hint_y=None, height=filler))
             grp.add_widget(grid)
             grid.bind(height=lambda g, h, grp=grp: setattr(grp, "height", h))
             self.brands.add_widget(grp)
@@ -1132,6 +1162,12 @@ class BierAlarmApp(App):
         self.render_beers()
         self.render_rows()
         self.render_header()
+
+    def _hide_beer(self, beer: str, on: bool) -> None:
+        """'ausblenden': the beer leaves the list, the best prices and the alarms."""
+        self.fetcher.set_excluded(beer, on)
+        # after the touch has ended: rebuilding removes the checkbox that was just tapped
+        Clock.schedule_once(lambda _dt: (self.render_beers(), self.render_rows(), self.render_header()), 0)
 
     def render_diag(self) -> None:
         names = {"billa": "BILLA", "umkreis": "Umkreis", "app": "App"}

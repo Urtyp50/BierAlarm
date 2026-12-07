@@ -272,6 +272,24 @@ async def test_brand_switches_and_filters(hass: HomeAssistant, mock_pages) -> No
     favs = {d["title"] for d in deals if d["favorite"]}
     assert favs and all("Gösser" in t for t in favs)
 
+    # 'Gösser Märzen ausblenden': gone from the list, no favourite any more, no new download
+    calls = len(mock_pages.mock_calls)
+    await hass.services.async_call(
+        "switch", "turn_on", {"entity_id": "switch.bieralarm_hide_gosser_marzen"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    assert entry.options["excluded_beers"] == "Gösser Märzen"
+    assert entry.options["favorite_brands"] == ""
+    assert len(mock_pages.mock_calls) == calls
+    deals = hass.states.get("sensor.bieralarm_beer_deals").attributes["deals"]
+    assert deals and not any("Gösser Märzen" in d["title"] for d in deals)
+    await hass.services.async_call(
+        "switch", "turn_off", {"entity_id": "switch.bieralarm_hide_gosser_marzen"}, blocking=True
+    )
+    await hass.async_block_till_done()
+    deals = hass.states.get("sensor.bieralarm_beer_deals").attributes["deals"]
+    assert any("Gösser Märzen" in d["title"] for d in deals)
+
 
 async def test_radius_skips_far_stores(hass: HomeAssistant, mock_pages) -> None:
     from custom_components.bieralarm.sources import nearby

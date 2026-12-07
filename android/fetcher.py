@@ -46,6 +46,7 @@ DEFAULT_SETTINGS = {
     "lidl_region": "1",
     "region": "Wien",
     "favorites": "",
+    "excluded": "",  # hidden beers: not in the list, no best price, no alarm
     "max_crate_price": 0,
     "radius_km": 0,
     "home": None,  # {"lat", "lon", "address", "source": "device" | "address"}
@@ -159,7 +160,28 @@ class Fetcher:
     def is_favorite(self, deal: Deal) -> bool:
         return bool(self.favorites) and matches_brand(deal, self.favorites)
 
+    @property
+    def excluded(self) -> list[str]:
+        return [b.strip() for b in (self.settings.get("excluded") or "").split(",") if b.strip()]
+
+    def is_excluded(self, deal: Deal) -> bool:
+        return bool(self.excluded) and matches_brand(deal, self.excluded)
+
+    def visible(self, deals: list[Deal]) -> list[Deal]:
+        """The deals without the hidden beers."""
+        return [d for d in deals if not self.is_excluded(d)]
+
+    def set_excluded(self, beer: str, on: bool) -> None:
+        beers = [b for b in self.excluded if b.lower() != beer.lower()]
+        if on:
+            beers.append(beer)
+            self.settings["favorites"] = ", ".join(b for b in self.favorites if b.lower() != beer.lower())
+        self.settings["excluded"] = ", ".join(beers)
+        self.save_settings()
+
     def is_match(self, deal: Deal) -> bool:
+        if self.is_excluded(deal):
+            return False
         limit = float(self.settings.get("max_crate_price") or 0)
         if self.is_favorite(deal):
             return True
@@ -175,8 +197,11 @@ class Fetcher:
     @property
     def beer_names(self) -> list[str]:
         """Known beers plus the user's own entries (like the switches in Home Assistant)."""
-        known = {b.lower() for b in BEERS}
-        return BEERS + [b for b in self.favorites if b.lower() not in known]
+        names = list(BEERS)
+        for beer in self.favorites + self.excluded:
+            if beer.lower() not in {n.lower() for n in names}:
+                names.append(beer)
+        return names
 
     def beer_image(self, beer: str) -> str | None:
         return (self.cache.get("images") or {}).get(beer.lower())

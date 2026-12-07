@@ -11,6 +11,7 @@ CONF_LIDL_REGION = "lidl_region"
 CONF_BILLA_REGION = "billa_region"
 CONF_AI_TASK_ENTITY = "ai_task_entity"
 CONF_FAVORITE_BRANDS = "favorite_brands"
+CONF_EXCLUDED_BEERS = "excluded_beers"  # beers hidden everywhere (no list entry, no alarm)
 CONF_MAX_PRICE_PER_LITER = "max_price_per_liter"
 CONF_NOTIFY_ENTITY = "notify_entity"
 CONF_EXTRA_LEAFLETS = "extra_leaflets"

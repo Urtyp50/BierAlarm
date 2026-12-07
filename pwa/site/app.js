@@ -22,7 +22,7 @@ const esc = (s) => String(s ?? "").replace(/[&<>"]/g, (c) => ({ "&": "&amp;", "<
 
 // ------------------------------------------------------------------ settings
 const defaults = {
-  region: null, regionManual: false, favorites: [], radius: 0, limit: 0, filter: "", store: "Alle",
+  region: null, regionManual: false, favorites: [], excluded: [], radius: 0, limit: 0, filter: "", store: "Alle",
   home: null, useLocation: true, seen: [], nearby: null,
 };
 function load() {
@@ -42,6 +42,8 @@ function matchesBrand(deal, brands) {
   return brands.some((b) => { const w = norm(b).split(/\s+/).filter(Boolean); return w.length && w.every((x) => hay.includes(x)); });
 }
 const isFavorite = (d) => S.favorites.length > 0 && matchesBrand(d, S.favorites);
+// hidden beers ('ausblenden'): left out of the list, the best prices and the alarms
+const isExcluded = (d) => S.excluded.length > 0 && matchesBrand(d, S.excluded);
 const isMatch = (d) => isFavorite(d) || (S.limit > 0 && d.price_per_crate != null && d.price_per_crate <= S.limit);
 
 // OpenStreetMap servers are sometimes slow or overloaded: never wait for them for long
@@ -184,7 +186,7 @@ function buildHass() {
   const nearby = (DATA && S.home && S.radius && S.nearby && S.nearby.stores) || null;
   const stores = DATA ? DATA.stores : {};
   const away = nearby ? Object.keys(WIKIDATA).filter((s) => !(nearby[s] || []).length) : [];
-  const deals = all.filter((d) => !away.includes(d.store_id)).map((d) => {
+  const deals = all.filter((d) => !away.includes(d.store_id) && !isExcluded(d)).map((d) => {
     const near = nearby && nearby[d.store_id] && nearby[d.store_id][0];
     return { ...d, match: isMatch(d), favorite: isFavorite(d), distance_km: near ? near.distance_km : null };
   }).sort((a, b) => (a.price_per_crate ?? 1e9) - (b.price_per_crate ?? 1e9));
@@ -211,7 +213,9 @@ function buildHass() {
   list.push(entity("select.bieralarm_store_filter", "store_filter", S.store, { options }));
   list.push(entity("number.bieralarm_radius", "radius", S.home ? S.radius : 0, {}));
   list.push(entity("number.bieralarm_alarm_below_crate_price", "crate_limit", S.limit, {}));
-  const beers = [...(DATA ? DATA.beers : []), ...S.favorites.filter((f) => !(DATA ? DATA.beers : []).some((b) => norm(b) === norm(f)))];
+  const known = DATA ? DATA.beers : [];
+  const beers = [...known];
+  [...S.favorites, ...S.excluded].forEach((f) => { if (!beers.some((b) => norm(b) === norm(f))) beers.push(f); });
   beers.forEach((beer, i) => {
     const [brand, ...rest] = beer.split(" ");
     const on = S.favorites.some((f) => norm(f) === norm(beer));
@@ -221,6 +225,8 @@ function buildHass() {
       deals: deals.filter((d) => matchesBrand(d, [beer])).length,
       entity_picture: image && /^https:\/\//.test(image) ? image : undefined,
     }));
+    list.push(entity(`switch.bieralarm_exclude_${i}`, "exclude", S.excluded.some((f) => norm(f) === norm(beer)) ? "on" : "off",
+      { beer, friendly_name: `${beer} ausblenden` }));
   });
   return {
     entities: Object.fromEntries(list.map((e) => [e.reg.entity_id, e.reg])),
@@ -239,7 +245,12 @@ async function callService(domain, service, data) {
     S.radius = Number(data.value) || 0;
     if (!S.home) { status("Für den Umkreis den Standort freigeben."); S.radius = 0; }
   } else if (domain === "number") S.limit = Number(data.value) || 0;
-  else if (domain === "switch") {
+  else if (domain === "switch" && id.startsWith("switch.bieralarm_exclude_")) {
+    const beer = HASS.states[id].attributes.beer;
+    const on = S.excluded.some((f) => norm(f) === norm(beer));
+    S.excluded = on ? S.excluded.filter((f) => norm(f) !== norm(beer)) : [...S.excluded, beer];
+    if (!on) S.favorites = S.favorites.filter((f) => norm(f) !== norm(beer));  // a hidden beer is no favourite
+  } else if (domain === "switch") {
     const beer = HASS.states[id].attributes.beer;
     const on = S.favorites.some((f) => norm(f) === norm(beer));
     S.favorites = on ? S.favorites.filter((f) => norm(f) !== norm(beer)) : [...S.favorites, beer];

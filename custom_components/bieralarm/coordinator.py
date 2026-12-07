@@ -26,6 +26,7 @@ from .const import (
     CONF_AI_TASK_ENTITY,
     CONF_BILLA_REGION,
     CONF_EXTRA_LEAFLETS,
+    CONF_EXCLUDED_BEERS,
     CONF_FAVORITE_BRANDS,
     CONF_LIDL_REGION,
     CONF_MAX_PRICE_PER_LITER,
@@ -115,9 +116,12 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
 
     @property
     def brand_names(self) -> list[str]:
-        """Beers that get a switch: the fixed list plus any typed favourite."""
-        known = {b.lower() for b in BEERS}
-        return BEERS + [b for b in self.favorite_brands if b.lower() not in known]
+        """Beers that get a switch: the fixed list plus any typed favourite or hidden beer."""
+        names = list(BEERS)
+        for beer in self.favorite_brands + self.excluded_beers:
+            if beer.lower() not in {n.lower() for n in names}:
+                names.append(beer)
+        return names
 
     def beer_image(self, beer: str) -> str | None:
         """Product photo of this beer from the latest deal that showed it."""
@@ -145,10 +149,30 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
             brands.append(brand)
         return {**self.config_entry.options, CONF_FAVORITE_BRANDS: ", ".join(brands)}
 
+    @property
+    def excluded_beers(self) -> list[str]:
+        """Beers the user hid ('Gösser Naturradler'): left out of the list, best prices and alarms."""
+        raw = self.opts.get(CONF_EXCLUDED_BEERS) or ""
+        return [b.strip() for b in raw.split(",") if b.strip()]
+
+    def is_excluded(self, deal: Deal) -> bool:
+        beers = self.excluded_beers
+        return bool(beers) and matches_brand(deal, beers)
+
+    def excluded_options(self, beer: str, on: bool) -> dict[str, Any]:
+        """Options with `beer` hidden or shown again; a hidden beer is no favourite any more."""
+        beers = [b for b in self.excluded_beers if b.lower() != beer.lower()]
+        options = dict(self.config_entry.options)
+        if on:
+            beers.append(beer)
+            options = self.favorite_options(beer, False)
+        return {**options, CONF_EXCLUDED_BEERS: ", ".join(beers)}
+
     async def async_rematch(self) -> None:
-        """Favourite brands changed: re-evaluate alarms without fetching again."""
+        """Favourite or hidden beers changed: re-evaluate without fetching again."""
         if self.data is None:
             return
+        self.data.deals = [d for d in self._all_deals if not self.is_excluded(d)]
         self.data.matches = [d.id for d in self.data.deals if self.is_match(d)]
         await self._announce(self.data)
         await self._store.async_save(self._cache)
@@ -184,6 +208,8 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
     async def _async_update_data(self) -> BierData:
         data = BierData()
         self._promos: dict[str, list[Promo]] = {}  # per leaflet URL, filled while the PDFs are read
+        # every deal of the last fetch, also the hidden beers: unhiding one needs no new download
+        self._all_deals: list[Deal] = []
         if self.radius_km:
             try:
                 data.nearby = await self._nearby()
@@ -221,7 +247,7 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
                 # Keep showing what we had for this source until it works again.
                 if self.data:
                     owned = _JOB_STORES.get(name, {name})
-                    data.deals.extend(d for d in self.data.deals if d.store in owned)
+                    data.deals.extend(d for d in self._all_deals if d.store in owned)
                     data.promos.extend(p for p in self.data.promos if p.store in owned)
             else:
                 data.deals.extend(result)
@@ -238,8 +264,10 @@ class BierAlarmCoordinator(DataUpdateCoordinator[BierData]):
         data.promos = sorted(promos.values(), key=lambda p: (p.valid_from or "", p.store))
         data.deals.sort(key=lambda d: (d.price_per_liter is None, d.price_per_liter or 0, d.price or 0))
         data.updated = dt_util.utcnow()
-        data.matches = [d.id for d in data.deals if self.is_match(d)]
+        self._all_deals = data.deals
         self._remember_images(data.deals)
+        data.deals = [d for d in data.deals if not self.is_excluded(d)]
+        data.matches = [d.id for d in data.deals if self.is_match(d)]
         await self._announce(data)
         self._prune_cache()
         await self._store.async_save(self._cache)

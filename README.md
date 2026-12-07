@@ -52,9 +52,9 @@ Beispielort: Stephansplatz, Wien. Die App sieht auf iPhone und Android gleich au
 
 ## Web-App (PWA) fürs Handy
 
-**https://urtyp50.github.io/BierAlarm/** im Browser öffnen und „Zum Home-Bildschirm“ wählen (iPhone: Safari → Teilen; Android: Chrome → ⋮). Dann sieht sie aus wie eine App, ohne Sideloading und ohne Ablaufdatum.
+**https://urtyp50.github.io/BierAlarm/** im Browser öffnen und „Zum Home-Bildschirm“ wählen (iPhone: Safari → Teilen; Android: Chrome → ⋮). Dann sieht sie aus wie eine App, ohne Sideloading und ohne Ablaufdatum. **Schritt für Schritt für iPhone, iPad und Android: [Web-App auf den Home-Bildschirm legen](docs/web-app-installieren.md).**
 
-- dieselbe Karte wie in Home Assistant: Bestpreise, Rabatt-Banner, Umkreis-Karte, Suche, Markt-Filter, Sorten und Preis-Alarm
+- dieselbe Karte wie in Home Assistant: Bestpreise, Rabatt-Banner, Umkreis-Karte, Suche, Markt-Filter, Sorten, Preis-Alarm und „ausblenden“ für Biere, die du nicht sehen willst
 - beim ersten Öffnen kommt die Region aus dem Standort des Handys (oben links mit 📍); eine von Hand gewählte Region bleibt, 📍 schaltet zurück auf den Standort. Ohne Standort gilt Wien.
 - oben herunterziehen lädt die Aktionen neu
 - deine Sorten, dein Umkreis und dein Standort bleiben im Browser; für Karte und Filialen geht nur eine gerundete Position an OpenStreetMap
@@ -68,8 +68,8 @@ Unter [Releases](https://github.com/Urtyp50/BierAlarm/releases) gibt es BierAlar
 - billigste 20er-Kiste, Literpreis und Märkte auf einen Blick
 - Umkreis-Karte mit den Filialen in der Nähe: Startpunkt ist der aktuelle Standort des Handys (nach Freigabe), sonst eine Adresse oder PLZ aus den Einstellungen; − / + für den Radius
 - Suche und Markt-Filter, alle Aktionen mit Preis pro 20er-Kiste, Entfernung und Preisbalken
-- „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste
-- Banner für Rabatte auf alle Biere („bis zu 25 % auf Bier“)
+- „Benachrichtigen bei“: Sorten antippen (mit Produktfoto), Preis-Alarm für jede Kiste; aufgeklappt hat jede Sorte die Checkbox „ausblenden“ (dann nicht in der Liste und kein Alarm)
+- Banner für Rabatte auf alle Biere („bis zu 25 % auf Bier“) und auf alle Biere einer Marke („bis zu 50 % auf alle Zipfer-Biere“); Antippen öffnet die Flugblatt-Seite
 - Benachrichtigung beim Öffnen der App (neu geladen höchstens alle 3 Stunden)
 
 **Android:** `BierAlarm-….apk` am Handy herunterladen, öffnen und „Unbekannte Apps installieren“ für den Browser erlauben.
@@ -98,7 +98,7 @@ Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` ba
 
 ## Versionen
 
-Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.5**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.11**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 
