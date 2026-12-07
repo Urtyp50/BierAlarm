@@ -135,8 +135,10 @@ class BierAlarmPanel extends HTMLElement {
     const img = safeUrl(d.image);
     const valid =
       d.valid_from || d.valid_to ? `${d.valid_from ? day(d.valid_from) : ""} – ${d.valid_to ? day(d.valid_to) : ""}` : "";
+    const tag = url ? "a" : "article";
+    const linkAttrs = url ? ` href="${esc(url)}" target="_blank" rel="noopener noreferrer"` : "";
     return `
-      <article class="card ${d.match ? "match" : ""}">
+      <${tag} class="card ${d.match ? "match" : ""}"${linkAttrs}>
         <div class="img">${img ? `<img loading="lazy" src="${esc(img)}" alt="">` : `<span class="noimg">🍺</span>`}</div>
         <div class="body">
           <div class="top">
@@ -158,10 +160,10 @@ class BierAlarmPanel extends HTMLElement {
           ${d.condition ? `<div class="cond">${esc(d.condition)}</div>` : ""}
           <div class="foot">
             <span>${valid}</span>
-            ${url ? `<a href="${esc(url)}" target="_blank" rel="noopener noreferrer">Ansehen ↗</a>` : ""}
+            ${url ? `<span>Ansehen ↗</span>` : ""}
           </div>
         </div>
-      </article>`;
+      </${tag}>`;
   }
 
   _render() {
@@ -303,6 +305,7 @@ const STYLE = `
   .grid { display:grid; grid-template-columns:repeat(auto-fill,minmax(250px,1fr)); gap:14px; }
   .card { display:flex; flex-direction:column; background:var(--card-background-color); border-radius:12px; overflow:hidden;
     border:1px solid var(--divider-color); box-shadow:var(--ha-card-box-shadow,none); }
+  a.card { color:inherit; text-decoration:none; cursor:pointer; }
   .card.match { border:2px solid var(--warning-color,#ffa600); }
   .img { height:130px; display:flex; align-items:center; justify-content:center; background:#fff; }
   .img img { max-height:120px; max-width:90%; object-fit:contain; }

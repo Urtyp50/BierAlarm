@@ -554,7 +554,7 @@ class BierAlarmCard extends HTMLElement {
           this._alc(d), d.condition, d.distance_km !== null && d.distance_km !== undefined ? this._fmt(d.distance_km, 1) + " km" : null]
           .filter(Boolean).join(" · ");
         const until = this._date(d.valid_to);
-        return `<div class="row${fav ? " hit" : ""}">
+        return `<div class="row${fav ? " hit" : ""}" data-url="${this._esc(d.url || "")}">
           <div class="rtop">
             ${logo ? `<span class="logo" title="${this._esc(d.store)}"><img src="${this._esc(logo)}" alt="${this._esc(d.store)}" loading="lazy" referrerpolicy="no-referrer"></span>` : ""}
             <span class="st${logo ? " alt" : ""}" style="background:${col}">${this._esc(d.store)}</span>
@@ -565,7 +565,11 @@ class BierAlarmCard extends HTMLElement {
           <div class="track"><i style="width:${pct}%;background:${bar}"></i></div>
         </div>`;
       }).join("");
-      Array.from(E.rows.children).forEach((r) => r.addEventListener("click", () => this._more(C.deals)));
+      Array.from(E.rows.children).forEach((r) => r.addEventListener("click", () => {
+        const url = r.dataset.url;
+        if (url && /^https:\/\//.test(url)) window.open(url, "_blank", "noopener,noreferrer");
+        else this._more(C.deals);
+      }));
       E.rows.querySelectorAll(".logo img").forEach((img) => {
         const fail = () => img.parentElement.classList.add("fail");
         if (img.complete && !img.naturalWidth) fail(); else img.addEventListener("error", fail);
