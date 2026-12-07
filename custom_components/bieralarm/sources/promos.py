@@ -27,6 +27,13 @@ _PROMO = re.compile(
     r"(?P<cat>alkoholische\s+getr(?:ä|ae)nke|getr(?:ä|ae)nke|bier(?:e|sortiment|sorten|marken)?)\b",
     re.I,
 )
+_BRAND_PROMO = re.compile(
+    r"(?P<upto>bis\s+zu\s+)?[-–−]?\s*(?P<pct>\d{1,2})\s*%\s*"
+    r"(?:rabatt\s+|ermäßigung\s+|nachlass\s+)?auf\s+"
+    r"(?:(?:alle|das\s+gesamte|die\s+gesamten)\s+)?"
+    r"(?P<brand>[\wäöüß]+)[-\s]+biere\b",
+    re.I,
+)
 # 'Bier –25 %' / 'Alle Biere -20%' (category first)
 _PROMO_REV = re.compile(
     r"\b(?:alle\s+|das\s+gesamte\s+)?(?P<cat>biere?|biersortiment)\s*[:\-–−]\s*(?P<upto>bis\s+zu\s+)?[-–−]\s*(?P<pct>\d{1,2})\s*%",
@@ -74,6 +81,22 @@ def find(text: str, store: str, url: str | None, year: int,
          valid_from: str | None = None, valid_to: str | None = None) -> list[Promo]:
     """Discounts on all beer (or all drinks) in a text; days from the text nearby, else the given ones."""
     found: dict[str, Promo] = {}
+    for m in _BRAND_PROMO.finditer(text):
+        pct = int(m.group("pct"))
+        if not 5 <= pct <= 70:
+            continue
+        before = text[max(0, m.start() - 40): m.start()].lower()
+        if re.search(r"außer|ausser|nicht\s+auf|ausgenommen\s*$", before):
+            continue
+        around = text[max(0, m.start() - _NEAR): m.end() + _NEAR]
+        start, end = _days(around, year)
+        brand = m.group("brand")
+        category = f"{brand[:1].upper()}{brand[1:].lower()} Bier"
+        promo = Promo(
+            store=store, percent=pct, category=category, up_to=bool(m.group("upto")),
+            valid_from=start or valid_from, valid_to=end or valid_to, url=url, source="text",
+        )
+        found.setdefault(promo.id, promo)
     for pattern in (_PROMO, _PROMO_REV):
         for m in pattern.finditer(text):
             pct = int(m.group("pct"))

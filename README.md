@@ -98,7 +98,7 @@ Der App-Code liegt in `android/` (Kivy, gemeinsam für beide), `ios/build.sh` ba
 
 ## Versionen
 
-Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.6**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
+Integration, iPhone-App, Android-App und Web-App tragen immer dieselbe Versionsnummer (aktuell **0.13.7**; `tests/test_versions.py` prüft das). Releases: `v…` (Home Assistant), `ios-v…` und `android-v…` (Apps, als Vorabversion); die Web-App zeigt ihre Version unten an.
 
 ## Installation
 

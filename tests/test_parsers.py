@@ -326,6 +326,8 @@ def test_error_messages_hide_download_tokens():
         ("15% auf alle Getränke 4.12. – 5.12.", ("bis zu 15 % auf Getränke", "2026-12-04", "2026-12-05")),
         ("<div class=\"teaser\">Alle Biere: -25 %</div>", ("bis zu 25 % auf Bier", None, None)),
         ("25&nbsp;% auf österreichisches Bier", ("bis zu 25 % auf Bier", None, None)),
+        ("50% auf alle Zipfer-Biere", ("50 % auf Zipfer Bier", None, None)),
+        ("Bis zu 20 % auf das gesamte Gösser Biere", ("bis zu 20 % auf Gösser Bier", None, None)),
     ],
 )
 def test_text_discounts_found(text, expected):
