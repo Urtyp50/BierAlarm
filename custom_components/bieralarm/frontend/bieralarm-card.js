@@ -152,7 +152,8 @@ class BierAlarmCard extends HTMLElement {
   .tile.att b { color:#ef6c00; }
   .hide { display:none; }
   .promo { display:flex; align-items:center; gap:10px; padding:10px 12px; border-radius:12px; margin-top:6px;
-           background:rgba(230,81,0,.14); box-shadow:inset 0 0 0 1px rgba(230,81,0,.55); cursor:pointer; }
+           background:rgba(230,81,0,.14); box-shadow:inset 0 0 0 1px rgba(230,81,0,.55); cursor:pointer;
+           color:inherit; text-decoration:none; }
   .promo:first-child { margin-top:0; }
   .promo ha-icon { --mdc-icon-size:26px; color:#e65100; flex:0 0 auto; }
   .promo b { display:block; font-size:.92rem; font-weight:600; color:var(--primary-text-color); }
@@ -337,9 +338,10 @@ class BierAlarmCard extends HTMLElement {
     const E = this._el;
     const groups = [];
     promos.slice().sort((a, b) => String(a.store).localeCompare(String(b.store))).forEach((p) => {
+      const url = typeof p.url === "string" && /^https:\/\//.test(p.url) ? p.url : null;
       const g = groups.find((x) => x.title === p.title && x.from === p.valid_from && x.to === p.valid_to);
-      if (g) { g.stores.push(p.store); g.note = g.note || p.note; }
-      else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, url: p.url, stores: [p.store] });
+      if (g) { g.stores.push(p.store); g.note = g.note || p.note; g.url = g.url || url; }
+      else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, url, stores: [p.store] });
     });
     E.secP.classList.toggle("hide", !groups.length);
     const sig = JSON.stringify(groups);
@@ -347,9 +349,11 @@ class BierAlarmCard extends HTMLElement {
     E.promos._sig = sig;
     E.promos.innerHTML = groups.map((g) => {
       const days = this._days(g.from, g.to);
-      return `<div class="promo"><ha-icon icon="mdi:sale"></ha-icon><div>
+      const tag = g.url ? "a" : "div";
+      const link = g.url ? ` href="${this._esc(g.url)}" target="_blank" rel="noopener noreferrer"` : "";
+      return `<${tag} class="promo"${link}><ha-icon icon="mdi:sale"></ha-icon><div>
         <b>${this._esc(g.stores.join(" & "))}: <span>${this._esc(g.title)}</span></b>
-        <em>${this._esc([days, g.note].filter(Boolean).join(" · "))}</em></div></div>`;
+        <em>${this._esc([days, g.note].filter(Boolean).join(" · "))}</em></div></${tag}>`;
     }).join("");
   }
   _days(from, to) {

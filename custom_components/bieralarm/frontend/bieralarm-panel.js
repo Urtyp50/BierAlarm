@@ -20,9 +20,10 @@ const promoGroups = (promos, names) => {
   const groups = [];
   for (const p of promos.slice().sort((a, b) => String(a.store).localeCompare(String(b.store)))) {
     const store = names[p.store] || p.store;
+    const url = safeUrl(p.url);
     const g = groups.find((x) => x.title === p.title && x.from === p.valid_from && x.to === p.valid_to);
-    if (g) { g.stores.push(store); g.note = g.note || p.note; }
-    else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, stores: [store] });
+    if (g) { g.stores.push(store); g.note = g.note || p.note; g.url = g.url || url; }
+    else groups.push({ title: p.title, from: p.valid_from, to: p.valid_to, note: p.note, url, stores: [store] });
   }
   for (const g of groups) {
     if (g.from && g.to && g.from !== g.to) {
@@ -197,7 +198,11 @@ class BierAlarmPanel extends HTMLElement {
             : ""
         }
         ${promoGroups(data?.promos || [], names)
-          .map((g) => `<div class="banner promo">🏷️ <b>${esc(g.stores.join(" & "))}: ${esc(g.title)}</b>${g.days ? ` · ${esc(g.days)}` : ""}${g.note ? `<small>${esc(g.note)}</small>` : ""}</div>`)
+          .map((g) => {
+            const tag = g.url ? "a" : "div";
+            const link = g.url ? ` href="${esc(g.url)}" target="_blank" rel="noopener noreferrer"` : "";
+            return `<${tag} class="banner promo"${link}>🏷️ <b>${esc(g.stores.join(" & "))}: ${esc(g.title)}</b>${g.days ? ` · ${esc(g.days)}` : ""}${g.note ? `<small>${esc(g.note)}</small>` : ""}</${tag}>`;
+          })
           .join("")}
         ${errors
           .map(([k, v]) => `<div class="banner warn"><b>${esc(names[k] || k)}:</b> ${esc(v)}</div>`)
@@ -285,6 +290,7 @@ const STYLE = `
   .banner.warn { border-color:var(--warning-color,#ffa600); }
   .banner.err { border-color:var(--error-color,#db4437); }
   .banner.promo { border-color:#e65100; background:rgba(230,81,0,.12); }
+  a.banner { color:inherit; text-decoration:none; }
   .banner.promo small { display:block; margin-top:2px; color:var(--secondary-text-color); }
   .stats { display:grid; grid-template-columns:repeat(auto-fit,minmax(150px,1fr)); gap:12px; margin-bottom:16px; }
   .stats div { background:var(--card-background-color); border-radius:12px; padding:14px; display:flex; flex-direction:column; gap:4px;

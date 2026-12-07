@@ -853,8 +853,12 @@ class BierAlarmApp(App):
         self.promo_box.clear_widgets()
         for group in groups:
             head, sub = promo_text(group)
-            box = RoundBox(size_hint_y=None, padding=(dp(12), dp(8)), spacing=dp(10), radius=dp(12),
-                           bg=(0.9, 0.32, 0, 0.14), outline=(0.9, 0.32, 0, 0.55))
+            url = next((p.url for p in group if p.url and p.url.startswith("https://")), None)
+            box_cls = TapBox if url else RoundBox
+            box = box_cls(size_hint_y=None, padding=(dp(12), dp(8)), spacing=dp(10), radius=dp(12),
+                          bg=(0.9, 0.32, 0, 0.14), outline=(0.9, 0.32, 0, 0.55))
+            if url:
+                box.bind(on_release=lambda *_args, url=url: webbrowser.open(url))
             box.add_widget(Label(text=ICON["sale"], font_name="mdi", font_size="26sp", color=hexc(ORANGE),
                                  size_hint_x=None, width=dp(28)))
             col = BoxLayout(orientation="vertical", size_hint_y=None, spacing=dp(2))
