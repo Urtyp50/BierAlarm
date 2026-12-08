@@ -4,6 +4,7 @@ The app uses exactly the same code; only the Home Assistant parts are left out.
 Run before building: python android/sync_core.py
 """
 
+import json
 from pathlib import Path
 import shutil
 
@@ -16,7 +17,11 @@ SOURCES = ["__init__.py", "billa.py", "hofer.py", "interspar.py", "lidl.py", "mp
 if DST.exists():
     shutil.rmtree(DST)
 (DST / "sources").mkdir(parents=True)
-(DST / "__init__.py").write_text('"""BierAlarm readers, copied from custom_components/bieralarm."""\n', encoding="utf-8")
+# the release version (same number as the integration), shown in the app
+VERSION = json.loads((SRC / "manifest.json").read_text(encoding="utf-8"))["version"]
+(DST / "__init__.py").write_text(
+    f'"""BierAlarm readers, copied from custom_components/bieralarm."""\n\nVERSION = "{VERSION}"\n', encoding="utf-8"
+)
 for name in FILES:
     shutil.copy2(SRC / name, DST / name)
 for name in SOURCES:

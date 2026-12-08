@@ -41,6 +41,11 @@ from fetcher import ALL_STORES, Fetcher, promo_text, store_name
 from bieralarm.models import group_promos
 from bieralarm.const import BILLA_REGIONS, LIDL_REGIONS
 
+try:
+    from bieralarm import VERSION  # written by sync_core.py from manifest.json
+except ImportError:  # pragma: no cover - sources not synced
+    VERSION = "dev"
+
 logging.getLogger("pypdf").setLevel(logging.ERROR)
 
 HERE = os.path.dirname(os.path.abspath(__file__))
@@ -297,6 +302,12 @@ KV = """
                     height: self.minimum_height
                     bg: hexc('#1c1c1c')
                     radius: dp(14)
+                Txt:
+                    text: 'BierAlarm ' + app.version
+                    font_size: '11sp'
+                    color: hexc('#9e9e9e')
+                    halign: 'center'
+                    padding: 0, dp(12)
 
 <SettingsScreen>:
     BoxLayout:
@@ -397,6 +408,10 @@ KV = """
                     font_size: '12sp'
                     color: hexc('#9e9e9e')
                     text: 'Der Standort bleibt am Handy; für den Straßennamen geht nur eine auf ca. 100 m gerundete Position an OpenStreetMap, eine eingegebene Adresse wird dort gesucht. Die Filialen kommen einmal pro Woche von OpenStreetMap; dabei wird nur ein grob gerundeter Bereich abgefragt. INTERSPAR und HOFER laden ihr PDF-Flugblatt einmal pro Woche (bis ca. 45 MB), am besten im WLAN.'
+                Txt:
+                    font_size: '12sp'
+                    color: hexc('#9e9e9e')
+                    text: 'Version ' + app.version
                 FlatButton:
                     text: 'Speichern'
                     background_color: hexc('#e65100')
@@ -580,6 +595,7 @@ class BierAlarmApp(App):
     safe_bottom = NumericProperty(0)
     regions = ListProperty(BILLA_REGIONS)
     lidl_regions = ListProperty(list(LIDL_REGIONS.values()))
+    version = StringProperty(VERSION)  # release version, shown below the list and in the settings
 
     @property
     def white(self):  # noqa: ANN201
