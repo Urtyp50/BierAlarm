@@ -2,7 +2,7 @@
 
 ## Unterstützte Versionen
 
-Sicherheitsupdates gibt es nur für die **jeweils neueste Version** der Home-Assistant-Integration (Releases mit Tag `v*`). Bitte vor einer Meldung über HACS auf die neueste Version aktualisieren.
+Sicherheitsupdates gibt es nur für die **jeweils neueste Version** der Home-Assistant-Integration (Releases mit Tag `v*`). Bitte vor einer Meldung über den Marketplace auf die neueste Version aktualisieren.
 
 | Version | Unterstützt |
 |---|---|

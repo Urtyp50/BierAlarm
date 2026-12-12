@@ -46,7 +46,7 @@ jobs:
         with:
           name: BierAlarm fürs iPhone ${{ github.ref_name }}
           files: dist/*.ipa
-          # as pre-release, so HACS keeps offering the Home Assistant releases (tags v*)
+          # as pre-release, so the Marketplace keeps offering the Home Assistant releases (tags v*)
           prerelease: true
           body: |
             BierAlarm als eigene iPhone-App, ohne Home Assistant. Aufgebaut wie die Dashboard-Karte.

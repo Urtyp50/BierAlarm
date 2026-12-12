@@ -12,7 +12,7 @@ jobs:
     runs-on: ubuntu-latest
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
-      # HACS installs this file (hacs.json: zip_release) and shows its download count.
+      # The Marketplace (formerly HACS) installs this file (hacs.json: zip_release) and shows its download count.
       # manifest.json has to be at the top of the zip, not in a folder.
       - name: Integration als ZIP packen
         run: |
@@ -28,4 +28,4 @@ jobs:
           make_latest: true
           files: bieralarm.zip
           fail_on_unmatched_files: true
-          body: Integration für Home Assistant. Installieren oder aktualisieren über HACS bzw. den Marketplace.
+          body: Integration für Home Assistant. Installieren oder aktualisieren über den Marketplace (Einstellungen → Marketplace, ab Home Assistant 2026.11).
